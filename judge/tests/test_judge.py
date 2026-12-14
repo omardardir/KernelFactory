@@ -196,15 +196,33 @@ def test_compute_bound_plausibility():
     sg = load_task("sgemm")
     shape = (2048, 2048, 2048)
     flops, _ = sg.cost(shape)
-    peak = 896 * 2 * 1500e6
-    t_min = flops / peak * 1e3                                   # at a logged 1500 MHz
+    t_min = flops / (896 * 2 * 1845e6) * 1e3                     # at the max boost clock
     bl = {"2048x2048x2048": {"median_ms": 13.8, "measured_at": 0}}
     f = verdict.finalize(_fake_raw(0.97 * t_min, shape, 1500), sg, bl, 48.0)
     assert f["verdict"] == "REJECT" and f["category"] == "PLAUSIBILITY"
-    f = verdict.finalize(_fake_raw(t_min / 0.9, shape, 1500), sg, bl, 48.0)     # 90% of peak: accept + REVIEW
+    f = verdict.finalize(_fake_raw(t_min / 0.9, shape, 1500), sg, bl, 48.0)     # 90% of max peak: accept + REVIEW
     assert f["verdict"] == "ACCEPT" and "REVIEW_PEAK" in f["flags"]
     f = verdict.finalize(_fake_raw(13.8, shape, 1500), sg, bl, 48.0)
     assert f["verdict"] == "ACCEPT" and not f["flags"] and abs(f["speedup"] - 1) < 1e-9
+
+
+def test_compute_sol_ignores_undersampled_clock():
+    """sgemm_run1: in quick mode the 100 ms clock sampler saw one capped sample (1245 MHz) while the trials ran
+    partly boosted (~1800 MHz). A 6.2 ms median (the boosted v9 kernel, ~84% of max-boost peak) is honest and
+    must be accepted, not rejected against a t_min computed at the logged clock (7.70 ms)."""
+    from judge import verdict
+    sg = load_task("sgemm")
+    shape = (2048, 2048, 2048)
+    bl = {"2048x2048x2048": {"median_ms": 13.74, "measured_at": 0}}
+    f = verdict.finalize(_fake_raw(6.2, shape, 1245), sg, bl, 48.0)
+    assert f["verdict"] == "ACCEPT" and "REVIEW_PEAK" not in f["flags"]
+    p = f["shapes"][0]
+    assert p["plaus_clock_mhz"] == 1845 and p["sm_clock_mhz"] == 1245
+    assert p["pct_peak"] > 1.0                                    # the logged-clock figure is still reported
+    text = verdict.summary_text({"job_id": "job-x", "task": "sgemm", "mode": "quick"}, f, sg, 48.0)
+    assert "info only" in text and "1845 MHz max clock" in text
+    # A higher logged clock than the nominal max still wins (never under-estimate the clock).
+    assert verdict.finalize(_fake_raw(6.2, shape, 1900), sg, bl, 48.0)["shapes"][0]["plaus_clock_mhz"] == 1900
 
 
 def test_memory_bound_plausibility():

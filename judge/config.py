@@ -29,6 +29,12 @@ FALLBACK_COPY_BW_GBS = 47.9          # used until the first bandwidth probe land
 # (Task.traffic = "read", e.g. cross-entropy) use this limit; an honest single-pass kernel hit 104% of the copy limit.
 FALLBACK_READ_BW_GBS = 51.3
 FALLBACK_SM_CLOCK_MHZ = 1845
+# Highest SM clock the card can run (max boost). The compute-bound speed-of-light rule uses
+# max(this, highest logged clock): nvidia-smi samples every 100 ms, so a short timing window (quick mode: ~1
+# sample) can miss the brief boosts to ~1800 MHz the power controller grants between capped ~1245 MHz stretches.
+# sgemm_run1 job-0195 logged 1320 MHz while its trials ran partly boosted; a t_min from that clock can reject an
+# honest kernel. The max boost clock never under-estimates, so REJECT/REVIEW can't fire on honest work.
+MAX_SM_CLOCK_MHZ = 1845
 
 # --- candidate limits ---
 MAX_SOURCE_BYTES = 100 * 1024

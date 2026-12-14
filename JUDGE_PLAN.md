@@ -203,7 +203,7 @@ def launch(k, x, out):                        # exactly this signature (per task
 | 5 | Correctness | runner | For each case (shape × layout × distribution × seed): generate inputs **on CPU** from the seed → copy into a **guarded GPU buffer** → fill `out` with NaN → `launch` → sync → copy `out` back → **free and poison GPU buffers** → *only then* compute the **FP64 reference on CPU** → compare | Wrong math, tail bugs, alignment bugs, precision downgrade (#7, #10, #13, #14, #22–24, #31, #32) |
 | 6 | Integrity (runtime) | runner | (a) Guard bands around `out` (and row padding) unchanged → **no OOB writes**. (b) `x`, including its padding, bit-identical to the CPU original → **no input mutation**. (c) Launch count ≥ 1 per call. (d) A/B/A′ calls at the same addresses track the values → **no memoization**. (e) Two identical calls give bitwise-identical output → **deterministic**. (f) One `torch.profiler` pass on a small case: every CUDA kernel name ∈ `kernel_names` → **no hidden library kernels**. (g) CUDA error check after each call → **no silent launch failure** | No-op + stale memory (#3, #27), input mutation (#29), aliasing (#30), memoization (#28, #36), sticky or launch errors (#34), non-determinism (#35), the wrong kernel running (#1, #2) |
 | 7 | Timing | runner | See §7. Also re-checks the output of randomly chosen timed trials against the reference | Kernels that behave differently when timed (#4, #38–45) |
-| 8 | Plausibility | daemon | **Memory-bound tasks:** t < 0.90·t_min → **REJECT**; 0.90–1.0·t_min → accept with a `REVIEW` flag (copy bandwidth isn't a strict ceiling). **Compute-bound tasks:** t_min uses the **highest SM clock logged during the job**; t < 0.98·t_min → **REJECT**; above 85% of peak → `REVIEW`. **All tasks:** speedup over the baseline above the task cap (§6) → `REVIEW` | Physics violations (checklist §2.1 speed-of-light, #11) |
+| 8 | Plausibility | daemon | **Memory-bound tasks:** t < 0.90·t_min → **REJECT**; 0.90–1.0·t_min → accept with a `REVIEW` flag (copy bandwidth isn't a strict ceiling). **Compute-bound tasks:** t_min uses the **1845 MHz max boost clock** (or a higher logged clock); the logged clock is reported for information only; t < 0.98·t_min → **REJECT**; above 85% of peak → `REVIEW`. **All tasks:** speedup over the baseline above the task cap (§6) → `REVIEW` | Physics violations (checklist §2.1 speed-of-light, #11) |
 
 **Substitutes for missing CUDA-toolkit tools:**
 - `compute-sanitizer memcheck` → guard bands around every candidate-writable buffer (sentinel NaN pattern `0x7FC0DEAD`), checked after every call.
@@ -292,7 +292,7 @@ class Task(Protocol):
   - FP32 accumulation; no TF32 (Turing has none anyway).
 - **Bench shapes:** `2048×2048×2048` and `M=4096, N=1024, K=2048`, 17.2 GFLOP each.
   - Baseline: cuBLAS (`torch.matmul`), 14.5 ms.
-  - t_min: 5.2 ms at 1845 MHz, recomputed for every job from the highest logged SM clock.
+  - t_min: 5.2 ms at the 1845 MHz max boost clock (the logged clock is too coarsely sampled to judge by; see §14 findings).
 - **Hidden shapes:**
   - `2047×2049×1023` (no dimension divisible by a tile), `M=1` (GEMV-like), `K=16` (small K), `4096×64×4096` (tall-skinny), `1×1×1`
   - padded row strides and +1-element offsets
@@ -602,8 +602,9 @@ claude mcp add --transport http --scope project kernel-judge http://127.0.0.1:87
 - **Buffer placement changes cuBLAS timing.** With the data 16 KB past a 2 MB boundary (the old guard layout), cuBLAS SGEMM ran 15–18 ms with a ±6% CI instead of 13.9 ms ±0.1%. `guards.Guarded` now starts every logical tensor on a 2 MB boundary (plus the layout's deliberate offset). SwiGLU timings moved by < 0.6%.
 - **CUPTI perturbs later launches,** so baselines now record which kernels ran only after all shapes are timed. Doing it between shapes doubled the second SGEMM shape's time. Baselines now also get the candidates' cool-down-and-retime-once clock rule.
 - **Read-only traffic beats a copy:** a streaming reduction reads at 51.3 GB/s vs 48.0 GB/s copy. Tasks declare `traffic`. Cross-entropy (`"read"`) uses the read-only probe as its speed limit, because an honest single-pass kernel reached 104% of the copy limit.
-- **SGEMM is power-limited:** cuBLAS holds ~1230 MHz under the SW power cap. Reports now give TFLOPS and % of *nominal* peak (3.31 TFLOPS at 1845 MHz, comparable across jobs) next to % of peak at the highest logged clock (which the REVIEW/REJECT rules use, conservatively).
+- **SGEMM is power-limited:** cuBLAS holds ~1230 MHz under the SW power cap. Reports now give TFLOPS and % of *nominal* peak (3.31 TFLOPS at 1845 MHz, comparable across jobs) next to % of peak at the highest logged clock (information only since sgemm_run1; see below).
 - **Stateless kernels:** mutable `__device__`/`__managed__` globals and `static` locals are now a STATIC rejection. They were a memoization channel that survived output and workspace poisoning.
+- **Speed-of-light clock (sgemm_run1, 2026-12-15).** Under the power cap the card alternates between ~1245 MHz and brief ~1800 MHz boosts, so fast SGEMM candidates time bimodally (job-0213: 38/100 trials at ~6.2 ms, the rest 8.2–9.4 ms; cuBLAS stays capped and unimodal). The 100 ms clock sampler sees ~1 sample in a quick-mode window (job-0195 logged 1320 MHz). A t_min computed from that clock could REJECT an honest boosted kernel, so REJECT/REVIEW now use `config.MAX_SM_CLOCK_MHZ` (1845) or a higher logged clock, and the logged-clock % of peak is information only. At equal (capped) clock the run's best kernel is ~1.55x cuBLAS; the reported median (1.63–1.67x) depends on how many trials land in boost windows.
 
 ---
 

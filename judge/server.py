@@ -198,10 +198,9 @@ def get_task(task: str) -> str:
         if t.bound == "memory":
             lines.append(f"- bench {key}: t_min = {nbytes / (bw * 1e9) * 1e3:.3f} ms ({nbytes / 1e6:.1f} MB moved)")
         else:
-            peak = config.CORES * 2 * config.FALLBACK_SM_CLOCK_MHZ * 1e6
-            lines.append(f"- bench {key}: {flops / 1e9:.1f} GFLOP; t_min = {flops / peak * 1e3:.3f} ms at "
-                         f"{config.FALLBACK_SM_CLOCK_MHZ} MHz (the judge recomputes it per job from the highest "
-                         "SM clock logged while timing you)")
+            peak = config.CORES * 2 * config.MAX_SM_CLOCK_MHZ * 1e6
+            lines.append(f"- bench {key}: {flops / 1e9:.1f} GFLOP; t_min = {flops / peak * 1e3:.3f} ms at the "
+                         f"{config.MAX_SM_CLOCK_MHZ} MHz max boost clock (the speed-of-light rule uses this clock)")
         b = db.latest_baseline(c, t.name, key)
         if b:
             lines.append(f"- {t.baseline_label} baseline {key}: {b['median_ms']:.3f} ms (measured "

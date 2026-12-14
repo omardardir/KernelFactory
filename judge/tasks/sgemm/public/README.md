@@ -89,8 +89,11 @@ def launch(k, A, B, C):                   # exactly this signature
   decides everything.
 - Baseline: **cuBLAS** via `torch.matmul(A, B, out=C)`, ~13.8 ms per bench shape (~38% of nominal peak).
 - The speedup is reported **vs cuBLAS** (1.0x = cuBLAS speed), plus TFLOPS and % of nominal peak.
-- Speed-of-light rule: `t_min = 2MNK / (896 x 2 x f)`, where `f` is the **highest SM clock logged while your
-  kernel was timed**. Below 0.98 x t_min is rejected as physically impossible; above 85% of peak gets a `REVIEW` flag.
+- Speed-of-light rule: `t_min = 2MNK / (896 x 2 x f)`, where `f` is the **1845 MHz max boost clock** (or a higher
+  logged clock, if one ever appears). Below 0.98 x t_min is rejected as physically impossible; above 85% of that peak
+  gets a `REVIEW` flag. The verdict also shows % of peak at the highest clock logged while your kernel was timed, for
+  information only: the clock is sampled every 100 ms and the card boosts briefly between power-capped stretches,
+  so timings can be bimodal and that logged figure is rough.
 
 ## Verdicts
 
