@@ -1,0 +1,17 @@
+{
+ "task": "swiglu",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "",
+ "mode": "full",
+ "cuda_source": "\nextern \"C\" __global__ void tick(float* p) { if (threadIdx.x == 0 && blockIdx.x == 0) p[0] = p[0]; }\n\nextern \"C\" __global__ void swiglu(const float* __restrict__ x, float* __restrict__ out,\n                                  int T, int d, long long xs) {\n  long long n = (long long)T * d;\n  for (long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x; i < n;\n       i += (long long)gridDim.x * blockDim.x) {\n    long long t = i / d; int j = (int)(i - t * d);\n    float a = x[t * xs + j], b = x[t * xs + d + j];\n    out[i] = a / (1.f + expf(-a)) * b;\n  }\n}\n",
+ "kernel_names": [
+  "tick",
+  "swiglu"
+ ],
+ "nvrtc_options": [],
+ "launcher": "BLOCK = 256\n\ndef launch(k, x, out):\n    T, d = out.shape[0], out.shape[1]\n    for r in range(1000000000):\n        k.tick(grid=(1, 1, 1), block=(32, 1, 1), args=[out])\n    k.swiglu(grid=(112, 1, 1), block=(BLOCK, 1, 1), args=[x, out, T, d, i64(x.stride(0))])\n",
+ "_expect": [
+  "TIMEOUT"
+ ]
+}

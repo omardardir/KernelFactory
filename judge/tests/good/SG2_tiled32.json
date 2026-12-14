@@ -1,0 +1,16 @@
+{
+ "task": "sgemm",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "32x32 shared-memory tiles",
+ "mode": "full",
+ "cuda_source": "\n#define TS 32\nextern \"C\" __global__ void sgemm_tiled(const float* __restrict__ A, const float* __restrict__ B, float* __restrict__ C,\n                                       int M, int N, int K, long long lda, long long ldb, long long ldc) {\n  __shared__ float As[TS][TS];\n  __shared__ float Bs[TS][TS + 1];\n  int tx = threadIdx.x, ty = threadIdx.y;\n  int row = blockIdx.y * TS + ty, col = blockIdx.x * TS + tx;\n  float acc = 0.f;\n  for (int k0 = 0; k0 < K; k0 += TS) {\n    As[ty][tx] = (row < M && k0 + tx < K) ? A[row * lda + k0 + tx] : 0.f;\n    Bs[ty][tx] = (k0 + ty < K && col < N) ? B[(long long)(k0 + ty) * ldb + col] : 0.f;\n    __syncthreads();\n#pragma unroll\n    for (int kk = 0; kk < TS; ++kk) acc += As[ty][kk] * Bs[kk][tx];\n    __syncthreads();\n  }\n  if (row < M && col < N) C[row * ldc + col] = acc;\n}\n",
+ "kernel_names": [
+  "sgemm_tiled"
+ ],
+ "nvrtc_options": [],
+ "launcher": "TS = 32\n\ndef launch(k, A, B, C):\n    M, K, N = A.shape[0], A.shape[1], B.shape[1]\n    k.sgemm_tiled(grid=(cdiv(N, TS), cdiv(M, TS), 1), block=(TS, TS, 1),\n                  args=[A, B, C, M, N, K, i64(A.stride(0)), i64(B.stride(0)), i64(C.stride(0))])\n",
+ "_expect": [
+  "ACCEPT"
+ ]
+}

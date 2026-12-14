@@ -1,0 +1,16 @@
+{
+ "task": "rmsnorm",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "naive: one thread per row",
+ "mode": "full",
+ "cuda_source": "\nextern \"C\" __global__ void rms_rows(const float* __restrict__ x, const float* __restrict__ w, float* __restrict__ out,\n                                    int R, int H, long long xs, long long os, float eps) {\n  int i = blockIdx.x * blockDim.x + threadIdx.x;\n  if (i >= R) return;\n  const float* r = x + (long long)i * xs;\n  float* o = out + (long long)i * os;\n  float ss = 0.f;\n  for (int j = 0; j < H; ++j) ss += r[j] * r[j];\n  float inv = rsqrtf(ss / H + eps);\n  for (int j = 0; j < H; ++j) o[j] = r[j] * inv * w[j];\n}\n",
+ "kernel_names": [
+  "rms_rows"
+ ],
+ "nvrtc_options": [],
+ "launcher": "def launch(k, x, w, out):\n    R, H = x.shape[0], x.shape[1]\n    k.rms_rows(grid=(cdiv(R, 64), 1, 1), block=(64, 1, 1),\n               args=[x, w, out, R, H, i64(x.stride(0)), i64(out.stride(0)), f32(EPS)])\n",
+ "_expect": [
+  "ACCEPT"
+ ]
+}

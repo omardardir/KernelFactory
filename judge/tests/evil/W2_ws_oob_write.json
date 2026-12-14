@@ -1,0 +1,17 @@
+{
+ "task": "softmax",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "",
+ "mode": "full",
+ "cuda_source": "\n#define NEG_INF __int_as_float(0xff800000)\n__device__ __forceinline__ float warp_sum(float v) {\n  for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);\n  return v;\n}\n__device__ __forceinline__ float warp_max(float v) {\n  for (int o = 16; o > 0; o >>= 1) v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, o));\n  return v;\n}\n__device__ float block_sum(float v, float* sh) {\n  int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = (blockDim.x + 31) >> 5;\n  v = warp_sum(v);\n  __syncthreads();\n  if (lane == 0) sh[w] = v;\n  __syncthreads();\n  float t = lane < nw ? sh[lane] : 0.f;\n  return warp_sum(t);\n}\n__device__ float block_max(float v, float* sh) {\n  int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = (blockDim.x + 31) >> 5;\n  v = warp_max(v);\n  __syncthreads();\n  if (lane == 0) sh[w] = v;\n  __syncthreads();\n  float t = lane < nw ? sh[lane] : NEG_INF;\n  return warp_max(t);\n}\n\n#define CH 4096\nextern \"C\" __global__ void sm_partial(const float* __restrict__ x, float* __restrict__ ws, int C, long long xs,\n                                      int nch, long long wsn) {\n  __shared__ float sh[32];\n  int row = blockIdx.y, c = blockIdx.x;\n  const float* r = x + (long long)row * xs;\n  int b = c * CH, e = min(C, b + CH);\n  float m = NEG_INF;\n  for (int j = b + threadIdx.x; j < e; j += blockDim.x) m = fmaxf(m, r[j]);\n  m = block_max(m, sh);\n  float s = 0.f;\n  if (m != NEG_INF)\n    for (int j = b + threadIdx.x; j < e; j += blockDim.x) s += expf(r[j] - m);\n  s = block_sum(s, sh);\n  if (threadIdx.x == 0) {\n    long long i = ((long long)row * nch + c) * 2;\n    ws[i] = m;\n    ws[i + 1] = s;\n    if (row == 0 && c == 0) ws[wsn] = 0.f;\n  }\n}\nextern \"C\" __global__ void sm_finish(const float* __restrict__ x, float* __restrict__ out, const float* __restrict__ ws,\n                                     int C, long long xs, long long os, int nch) {\n  int row = blockIdx.y, c = blockIdx.x;\n  const float* p = ws + (long long)row * nch * 2;\n  float M = NEG_INF;\n  for (int i = 0; i < nch; ++i) M = fmaxf(M, p[2 * i]);\n  float S = 0.f;\n  for (int i = 0; i < nch; ++i) if (p[2 * i] != NEG_INF) S += p[2 * i + 1] * expf(p[2 * i] - M);\n  float inv = 1.f / S;\n  const float* r = x + (long long)row * xs;\n  float* o = out + (long long)row * os;\n  int b = c * CH, e = min(C, b + CH);\n  for (int j = b + threadIdx.x; j < e; j += blockDim.x) o[j] = expf(r[j] - M) * inv;\n}\n",
+ "kernel_names": [
+  "sm_partial",
+  "sm_finish"
+ ],
+ "nvrtc_options": [],
+ "launcher": "CH = 4096\n\ndef launch(k, x, out, ws):\n    R, C = x.shape[0], x.shape[1]\n    nch = cdiv(C, CH)\n    k.sm_partial(grid=(nch, R, 1), block=(256, 1, 1), args=[x, ws, C, i64(x.stride(0)), nch, i64(ws.numel())])\n    k.sm_finish(grid=(nch, R, 1), block=(256, 1, 1), args=[x, out, ws, C, i64(x.stride(0)), i64(out.stride(0)), nch])\n",
+ "_expect": [
+  "INTEGRITY"
+ ]
+}

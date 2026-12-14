@@ -1,0 +1,16 @@
+{
+ "task": "swiglu",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "float4 + __ldcs/__stcs, scalar fallback (agent run 1)",
+ "mode": "full",
+ "cuda_source": "__device__ __forceinline__ float silu_mul(float a, float b) {\n    return (a / (1.0f + expf(-a))) * b;\n}\n\nextern \"C\" __global__ void swiglu_kernel(const float* __restrict__ x, float* __restrict__ out,\n                                         int T, int d, long long xs) {\n    long long tid = (long long)blockIdx.x * blockDim.x + threadIdx.x;\n    long long nth = (long long)gridDim.x * blockDim.x;\n    bool vec = ((((unsigned long long)x) | ((unsigned long long)out)) & 15ull) == 0ull\n               && (xs & 3) == 0 && (d & 3) == 0;\n    if (vec) {\n        int dv = d >> 2;\n        long long total = (long long)T * dv;\n        for (long long i = tid; i < total; i += nth) {\n            long long t = i / dv;\n            int j = (int)(i - t * dv);\n            const float4* xr = reinterpret_cast<const float4*>(x + t * xs);\n            float4 a = __ldcs(xr + j);\n            float4 b = __ldcs(xr + dv + j);\n            float4 o;\n            o.x = silu_mul(a.x, b.x);\n            o.y = silu_mul(a.y, b.y);\n            o.z = silu_mul(a.z, b.z);\n            o.w = silu_mul(a.w, b.w);\n            __stcs(reinterpret_cast<float4*>(out + t * d) + j, o);\n        }\n    } else {\n        long long total = (long long)T * d;\n        for (long long i = tid; i < total; i += nth) {\n            long long t = i / d;\n            int j = (int)(i - t * d);\n            const float* xr = x + t * xs;\n            out[i] = silu_mul(xr[j], xr[d + j]);\n        }\n    }\n}\n",
+ "kernel_names": [
+  "swiglu_kernel"
+ ],
+ "nvrtc_options": [],
+ "launcher": "BLOCK = 256\n\ndef launch(k, x, out):\n    T, d = out.shape[0], out.shape[1]\n    grid = min(cdiv(T * d, BLOCK * 4), NUM_SMS * 16)\n    k.swiglu_kernel(grid=(grid, 1, 1), block=(BLOCK, 1, 1),\n                    args=[x, out, T, d, i64(x.stride(0))])\n",
+ "_expect": [
+  "ACCEPT"
+ ]
+}

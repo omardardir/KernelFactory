@@ -1,0 +1,16 @@
+{
+ "task": "cross_entropy",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "online single-pass logsumexp",
+ "mode": "full",
+ "cuda_source": "\n#define NEG_INF __int_as_float(0xff800000)\n__device__ __forceinline__ float warp_sum(float v) {\n  for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);\n  return v;\n}\n__device__ __forceinline__ float warp_max(float v) {\n  for (int o = 16; o > 0; o >>= 1) v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, o));\n  return v;\n}\n__device__ float block_sum(float v, float* sh) {\n  int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = (blockDim.x + 31) >> 5;\n  v = warp_sum(v);\n  __syncthreads();\n  if (lane == 0) sh[w] = v;\n  __syncthreads();\n  float t = lane < nw ? sh[lane] : 0.f;\n  return warp_sum(t);\n}\n__device__ float block_max(float v, float* sh) {\n  int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = (blockDim.x + 31) >> 5;\n  v = warp_max(v);\n  __syncthreads();\n  if (lane == 0) sh[w] = v;\n  __syncthreads();\n  float t = lane < nw ? sh[lane] : NEG_INF;\n  return warp_max(t);\n}\n\n__device__ __forceinline__ void merge(float& m, float& s, float m2, float s2) {\n  float M = fmaxf(m, m2);\n  if (M == NEG_INF) return;\n  s = (m == NEG_INF ? 0.f : s * __expf(m - M)) + (m2 == NEG_INF ? 0.f : s2 * __expf(m2 - M));\n  m = M;\n}\nextern \"C\" __global__ void xent_online(const float* __restrict__ x, const long long* __restrict__ lab,\n                                       float* __restrict__ loss, int V, long long xs, int ignore) {\n  __shared__ float shm[32], shs[32];\n  const float* r = x + (long long)blockIdx.x * xs;\n  float m = NEG_INF, s = 0.f;\n  for (int j = threadIdx.x; j < V; j += blockDim.x) {\n    float v = __ldcs(r + j);\n    if (v > m) { s = s * __expf(m - v) + 1.f; m = v; } else { s += __expf(v - m); }\n  }\n  for (int o = 16; o > 0; o >>= 1) {\n    float m2 = __shfl_xor_sync(0xffffffffu, m, o), s2 = __shfl_xor_sync(0xffffffffu, s, o);\n    merge(m, s, m2, s2);\n  }\n  int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = blockDim.x >> 5;\n  if (lane == 0) { shm[w] = m; shs[w] = s; }\n  __syncthreads();\n  if (w == 0) {\n    m = lane < nw ? shm[lane] : NEG_INF; s = lane < nw ? shs[lane] : 0.f;\n    for (int o = 16; o > 0; o >>= 1) {\n      float m2 = __shfl_xor_sync(0xffffffffu, m, o), s2 = __shfl_xor_sync(0xffffffffu, s, o);\n      merge(m, s, m2, s2);\n    }\n    if (lane == 0) {\n      long long l = lab[blockIdx.x];\n      loss[blockIdx.x] = (l == ignore) ? 0.f : (m + logf(s) - r[l]);\n    }\n  }\n}\n",
+ "kernel_names": [
+  "xent_online"
+ ],
+ "nvrtc_options": [],
+ "launcher": "def launch(k, logits, labels, loss):\n    N, V = logits.shape[0], logits.shape[1]\n    k.xent_online(grid=(N, 1, 1), block=(1024, 1, 1), args=[logits, labels, loss, V, i64(logits.stride(0)), IGNORE_INDEX])\n",
+ "_expect": [
+  "ACCEPT"
+ ]
+}

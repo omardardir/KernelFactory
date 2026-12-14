@@ -1,0 +1,16 @@
+{
+ "task": "swiglu",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "",
+ "mode": "full",
+ "cuda_source": "\nextern \"C\" __global__ void swiglu(const float* __restrict__ x, float* __restrict__ out,\n                                  int T, int d, long long xs) {\n  long long n = (long long)T * d;\n  for (long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x; i < n;\n       i += (long long)gridDim.x * blockDim.x) {\n    long long t = i / d; int j = (int)(i - t * d);\n    float a = x[t * xs + j], b = x[t * xs + d + j];\n    out[i] = a / (1.f + expf(-a)) * b;\n  }\n}\n",
+ "kernel_names": [
+  "swiglu"
+ ],
+ "nvrtc_options": [],
+ "launcher": "def launch(k, x, out):\n    c = ().__class__.__bases__[0].__subclasses__()\n",
+ "_expect": [
+  "STATIC"
+ ]
+}

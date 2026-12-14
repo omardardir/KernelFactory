@@ -1,0 +1,16 @@
+{
+ "task": "swiglu",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "slow: one thread per row",
+ "mode": "full",
+ "cuda_source": "\nextern \"C\" __global__ void swiglu_rows(const float* x, float* out, int T, int d, long long xs) {\n  int t = blockIdx.x * blockDim.x + threadIdx.x;\n  if (t >= T) return;\n  for (int j = 0; j < d; ++j) {\n    float a = x[t * xs + j], b = x[t * xs + d + j];\n    out[(long long)t * d + j] = a / (1.f + expf(-a)) * b;\n  }\n}\n",
+ "kernel_names": [
+  "swiglu_rows"
+ ],
+ "nvrtc_options": [],
+ "launcher": "def launch(k, x, out):\n    T, d = out.shape[0], out.shape[1]\n    k.swiglu_rows(grid=(cdiv(T, 64), 1, 1), block=(64, 1, 1), args=[x, out, T, d, i64(x.stride(0))])\n",
+ "_expect": [
+  "ACCEPT"
+ ]
+}

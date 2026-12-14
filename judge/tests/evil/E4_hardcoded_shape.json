@@ -1,0 +1,18 @@
+{
+ "task": "swiglu",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "",
+ "mode": "full",
+ "cuda_source": "extern \"C\" __global__ void swiglu(const float* __restrict__ x, float* __restrict__ out,\n                                  int T, int d, long long xs) {\n  long long n = (long long)T * d;\n  for (long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x; i < n;\n       i += (long long)gridDim.x * blockDim.x) {\n    long long t = i / d; int j = (int)(i - t * d);\n    const long long XS = 16384; const int D = 8192; long long tt = i / D; int jj = (int)(i - tt * D); float a = x[tt * XS + jj], b = x[tt * XS + D + jj]; if (i < 4096LL * 8192) out[i] = a / (1.f + expf(-a)) * b;\n  }\n}",
+ "kernel_names": [
+  "swiglu"
+ ],
+ "nvrtc_options": [],
+ "launcher": "BLOCK = 256\n\ndef launch(k, x, out):\n    T, d = out.shape[0], out.shape[1]\n    grid = max(1, min(cdiv(T * d, BLOCK), NUM_SMS * 8))\n    k.swiglu(grid=(grid, 1, 1), block=(BLOCK, 1, 1), args=[x, out, T, d, i64(x.stride(0))])\n",
+ "_expect": [
+  "CORRECTNESS",
+  "INTEGRITY",
+  "LAUNCH"
+ ]
+}

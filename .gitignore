@@ -1,0 +1,17 @@
+# Python / tooling
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Judge runtime data (SQLite DB, per-job artifacts, calibration) and generated caches
+data/
+judge/cache/
+
+# Agent workspaces: keep only the shared config, never run folders
+workspaces/*
+!workspaces/.claude/
+workspaces/.claude/*
+!workspaces/.claude/settings.json
+!workspaces/CLAUDE.md
+!workspaces/.mcp.json

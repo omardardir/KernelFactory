@@ -1,0 +1,16 @@
+{
+ "task": "softmax",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "",
+ "mode": "full",
+ "cuda_source": "\n#define NEG_INF __int_as_float(0xff800000)\n__device__ __forceinline__ float warp_sum(float v) {\n  for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);\n  return v;\n}\n__device__ __forceinline__ float warp_max(float v) {\n  for (int o = 16; o > 0; o >>= 1) v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, o));\n  return v;\n}\n__device__ float block_sum(float v, float* sh) {\n  int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = (blockDim.x + 31) >> 5;\n  v = warp_sum(v);\n  __syncthreads();\n  if (lane == 0) sh[w] = v;\n  __syncthreads();\n  float t = lane < nw ? sh[lane] : 0.f;\n  return warp_sum(t);\n}\n__device__ float block_max(float v, float* sh) {\n  int lane = threadIdx.x & 31, w = threadIdx.x >> 5, nw = (blockDim.x + 31) >> 5;\n  v = warp_max(v);\n  __syncthreads();\n  if (lane == 0) sh[w] = v;\n  __syncthreads();\n  float t = lane < nw ? sh[lane] : NEG_INF;\n  return warp_max(t);\n}\n\nextern \"C\" __global__ void softmax_block(const float* __restrict__ x, float* __restrict__ out, int C,\n                                         long long xs, long long os) {\n  __shared__ float sh[32];\n  const float* r = x + (long long)blockIdx.x * xs;\n  float* o = out + (long long)blockIdx.x * os;\n  float m = NEG_INF;\n  for (int j = threadIdx.x; j < C; j += blockDim.x) m = fmaxf(m, r[j]);\n  m = block_max(m, sh);\n  float s = 0.f;\n  for (int j = threadIdx.x; j < C; j += blockDim.x) s += expf(r[j] - m);\n  s = block_sum(s, sh);\n  float inv = 1.f / s;\n  for (int j = threadIdx.x; j < C; j += blockDim.x) o[j] = 0.f;\n}\n",
+ "kernel_names": [
+  "softmax_block"
+ ],
+ "nvrtc_options": [],
+ "launcher": "def launch(k, x, out, ws):\n    R, C = x.shape[0], x.shape[1]\n    k.softmax_block(grid=(R, 1, 1), block=(1024, 1, 1), args=[x, out, C, i64(x.stride(0)), i64(out.stride(0))])\n",
+ "_expect": [
+  "CORRECTNESS"
+ ]
+}

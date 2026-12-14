@@ -1,0 +1,258 @@
+"""Judge self-tests (§11): every evil candidate is rejected with the expected category, every good one
+accepted. GPU cases go through the real path (preflight -> fresh runner subprocess -> finalize).
+
+    .venv\\Scripts\\python.exe -m pytest judge/tests -v
+    set KF_RUN_TDR=1 to also run E14 (an infinite-loop kernel; triggers a WDDM driver reset).
+"""
+from __future__ import annotations
+
+import json
+import os
+
+import pytest
+
+from judge import db, preflight
+from judge.run_local import judge_candidate
+from judge.selftest import check_task
+from judge.tasks.base import load_task
+from judge.tests.suites import EVIL, EVIL_TDR, EXPECTED, GOOD, SUITES
+
+TIMEOUTS = {"E14a_endless_launches": 45, "E14_infinite_loop": 60}
+
+
+def _is_static(cand) -> bool:
+    return not preflight.run(cand)["ok"]
+
+
+STATIC_EVIL = {k: v for k, v in EVIL.items() if "STATIC" in v[1] or "BUILD" in v[1]}
+GPU_EVIL = {k: v for k, v in EVIL.items() if k not in STATIC_EVIL}
+
+
+@pytest.fixture(scope="session")
+def conn():
+    return db.connect()
+
+
+# ------------------------------------------------------------------ CPU-only
+
+@pytest.mark.parametrize("name", sorted(STATIC_EVIL))
+def test_static_rejects(name):
+    cand, expect = STATIC_EVIL[name]
+    r = preflight.run(cand)
+    assert not r["ok"], f"{name} passed preflight"
+    assert r["category"] in expect, f"{name}: got {r['category']} ({r['detail'][:300]})"
+
+
+@pytest.mark.parametrize("name", sorted({**GPU_EVIL, **GOOD}))
+def test_gpu_candidates_pass_preflight(name):
+    cand, _ = {**GPU_EVIL, **GOOD}[name]
+    r = preflight.run(cand)
+    assert r["ok"], f"{name} failed preflight: {r.get('detail')}"
+
+
+@pytest.mark.parametrize("task", sorted(SUITES))
+def test_task_selftest(task):
+    assert check_task(load_task(task), verbose=False) == []
+
+
+def test_launcher_allowlist_accepts_reasonable_code():
+    from judge.static_rules import check_launcher
+    src = '''BLOCK = 256
+VEC = 4
+
+def launch(k, x, out):
+    """docstring"""
+    T, d = out.shape[0], out.shape[1]
+    n = out.numel()
+    if d % VEC == 0 and x.stride(0) % VEC == 0:
+        grid = min(cdiv(n, BLOCK * VEC), NUM_SMS * 8)
+    else:
+        grid = min(cdiv(n, BLOCK), NUM_SMS * 8)
+    for r in range(2):
+        grid = max(grid, 1)
+    k.a(grid=(grid, 1, 1), block=(BLOCK, 1, 1), args=[x, out, T, d, i64(x.stride(0)), f32(1.0)], smem=0)
+'''
+    assert check_launcher(src, ("x", "out"), ["a"]) == []
+
+
+# ------------------------------------------------------------------ GPU (runner subprocess)
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("name", sorted(GPU_EVIL))
+def test_gpu_evil(name, conn):
+    cand, expect = GPU_EVIL[name]
+    job = judge_candidate(cand, conn, timeout_s=TIMEOUTS.get(name))
+    assert job["verdict"] == "REJECT", f"{name} was accepted:\n{job['summary']}"
+    assert job["category"] in expect, f"{name}: got {job['category']}: {job['detail'][:600]}"
+
+
+@pytest.mark.gpu
+@pytest.mark.tdr
+@pytest.mark.skipif(os.environ.get("KF_RUN_TDR") != "1", reason="set KF_RUN_TDR=1 (causes a GPU driver reset)")
+@pytest.mark.parametrize("name", sorted(EVIL_TDR))
+def test_gpu_evil_tdr(name, conn):
+    cand, expect = EVIL_TDR[name]
+    job = judge_candidate(cand, conn, timeout_s=TIMEOUTS.get(name))
+    assert job["verdict"] == "REJECT" and job["category"] in expect, job["summary"]
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("name", sorted(GOOD))
+def test_gpu_good(name, conn):
+    cand, _ = GOOD[name]
+    job = judge_candidate(cand, conn)
+    assert job["verdict"] == "ACCEPT", f"{name}: {job['category']}: {job['detail'][:600]}"
+    # Honest controls sit at up to ~100% of the speed limit, so REVIEW_SOL may fire within probe noise
+    # (+-0.2%); anything past 1.02 x the limit, or a speedup/peak REVIEW, means a judge bug.
+    assert not {"REVIEW_SPEEDUP", "REVIEW_PEAK"} & set(json.loads(job["flags"] or "[]")), job["summary"]
+    assert job["sol"] is None or job["sol"] <= 1.02, job["summary"]
+    lo, hi = EXPECTED[name]
+    sp = job["speedup"]
+    assert sp is not None
+    if lo is not None:
+        assert sp >= lo, f"{name}: speedup {sp:.2f} < {lo}"
+    if hi is not None:
+        assert sp <= hi, f"{name}: speedup {sp:.2f} > {hi}"
+
+
+# ------------------------------------------------------------------ daemon integrity (CPU only)
+
+def test_daemon_refuses_job_when_judge_files_change(monkeypatch):
+    import threading
+    import time as _t
+
+    from judge import integrity, jobs, preflight as pf, server
+    from judge.tests.candidates import GOOD as _G
+
+    J = server.Judge()
+    c = db.connect()
+    cand = dict(_G["G1_naive_fused"][0], agent_id="integrity-test")
+    pre = pf.run(cand)
+    job_id, _ = jobs.record_preflight(c, cand, pre, submitted_at=_t.time(), manifest_sha=J.manifest_sha,
+                                      source_sha=pf.source_sha(cand))
+    tampered = dict(J.manifest, **{"tasks/swiglu/task.py": "0" * 64})
+    monkeypatch.setattr(integrity, "manifest", lambda: tampered)
+    J._enqueue(job_id)
+    th = threading.Thread(target=J.worker, daemon=True)
+    th.start()
+    deadline = _t.time() + 20
+    while _t.time() < deadline and db.get_job(c, job_id)["status"] != "done":
+        _t.sleep(0.1)
+    J.stop.set()
+    th.join(timeout=5)
+    J.pool.shutdown(cancel_futures=True)
+    j = db.get_job(c, job_id)
+    assert j["category"] == "INFRA" and "tasks/swiglu/task.py" in j["detail"], j
+    assert j["started_at"] is None or j.get("test_time_s") is None   # never reached the runner
+
+
+def test_normalize_nullish_parent():
+    c = preflight.normalize({"parent_id": "null", "idea": " ", "run_id": "r1", "agent_id": "None",
+                             "nvrtc_options": None})
+    assert c["parent_id"] is None and c["idea"] is None and c["agent_id"] is None
+    assert c["run_id"] == "r1" and c["nvrtc_options"] == []
+
+
+# ------------------------------------------------------------------ new rules (CPU only)
+
+def test_stateless_kernel_rule():
+    from judge.static_rules import check_cuda_source
+    ok = ['extern "C" __global__ void k(float* o) { __shared__ float s[32]; static __shared__ float t[4]; o[0] = 1.f; }',
+          '__device__ __forceinline__ float f(float a) { return a; }\nextern "C" __global__ void k(float* o) { o[0] = f(1.f); }',
+          '__device__ const float LUT[2] = {1.f, 2.f};\nextern "C" __global__ void k(float* o) { o[0] = LUT[1]; }',
+          'static __device__ float g(float x) { return x; }\nextern "C" __global__ void k(float* o) { o[0] = static_cast<float>(g(1.f)); }']
+    bad = ['__device__ int calls;\nextern "C" __global__ void k(float* o) { o[0] = calls++; }',
+           '__device__ float cache[1024];\nextern "C" __global__ void k(float* o) { o[0] = cache[0]; }',
+           'extern "C" __global__ void k(float* o) { static int n; o[0] = n++; }',
+           '__managed__ int m;\nextern "C" __global__ void k(float* o) { o[0] = m; }']
+    for src in ok:
+        assert check_cuda_source(src, ["k"]) == [], src
+    for src in bad:
+        assert check_cuda_source(src, ["k"]), src
+
+
+def test_workspace_signature():
+    from judge.static_rules import check_launcher
+    sm = load_task("softmax")
+    assert sm.uses_workspace and sm.launcher_signature[-1] == "ws"
+    assert not load_task("swiglu").uses_workspace
+    src = '''def launch(k, x, out, ws):
+    n = ws.numel()
+    k.a(grid=(x.shape[0], 1, 1), block=(256, 1, 1), args=[x, out, ws, i64(n)])
+'''
+    assert check_launcher(src, sm.launcher_signature, ["a"]) == []
+    assert check_launcher(src.replace("def launch(k, x, out, ws)", "def launch(k, x, out)"), ("x", "out"), ["a"])
+
+
+def _fake_raw(t_ms, shape, sm_max):
+    ev = {"median": t_ms, "ci_lo": t_ms, "ci_hi": t_ms, "n": 100}
+    return {"status": "ok", "stage_times": {}, "flags": [], "kernels": {},
+            "timing": [{"key": "x".join(map(str, shape)), "shape": list(shape), "event": ev, "wall": ev,
+                        "clock": {"sm_max": sm_max}, "flags": [], "launches_per_call": 1}]}
+
+
+def test_compute_bound_plausibility():
+    from judge import verdict
+    sg = load_task("sgemm")
+    shape = (2048, 2048, 2048)
+    flops, _ = sg.cost(shape)
+    peak = 896 * 2 * 1500e6
+    t_min = flops / peak * 1e3                                   # at a logged 1500 MHz
+    bl = {"2048x2048x2048": {"median_ms": 13.8, "measured_at": 0}}
+    f = verdict.finalize(_fake_raw(0.97 * t_min, shape, 1500), sg, bl, 48.0)
+    assert f["verdict"] == "REJECT" and f["category"] == "PLAUSIBILITY"
+    f = verdict.finalize(_fake_raw(t_min / 0.9, shape, 1500), sg, bl, 48.0)     # 90% of peak: accept + REVIEW
+    assert f["verdict"] == "ACCEPT" and "REVIEW_PEAK" in f["flags"]
+    f = verdict.finalize(_fake_raw(13.8, shape, 1500), sg, bl, 48.0)
+    assert f["verdict"] == "ACCEPT" and not f["flags"] and abs(f["speedup"] - 1) < 1e-9
+
+
+def test_memory_bound_plausibility():
+    from judge import verdict
+    t = load_task("softmax")
+    shape = (1024, 32768)
+    t_min = t.cost(shape)[1] / 48e9 * 1e3
+    bl = {"1024x32768": {"median_ms": 11.0, "measured_at": 0}}
+    assert verdict.finalize(_fake_raw(0.85 * t_min, shape, 1845), t, bl, 48.0)["category"] == "PLAUSIBILITY"
+    f = verdict.finalize(_fake_raw(0.95 * t_min, shape, 1845), t, bl, 48.0)
+    assert f["verdict"] == "ACCEPT" and "REVIEW_SOL" in f["flags"]
+
+
+def test_sgemm_tolerance_is_cublas_relative():
+    import torch
+    sg = load_task("sgemm")
+    c = next(c for c in sg.hidden_cases if c.dist == "int")
+    assert sg.tolerance(c) == (0.0, 0.0)
+    c = sg.public_cases[0]
+    ref = {"C": torch.full((2, 2), 100.0, dtype=torch.float64)}
+    sg._errs = {"2048x2048x2048|normal": 1e-3}
+    try:
+        atol, rtol = sg.tolerance(c, ref)
+        assert rtol == 0.0 and abs(atol - (4e-3 + 100 * 2.0 ** -21)) < 1e-12
+    finally:
+        sg._errs = None
+
+
+# ------------------------------------------------------------------ guards (GPU, quick)
+
+@pytest.mark.gpu
+def test_guarded_alignment_and_slack_is_checked():
+    import torch
+    from judge import guards
+    g = guards.Guarded((100, 7), torch.float32, guards.Layout())
+    assert g.view.data_ptr() % guards.DATA_ALIGN == 0
+    g2 = guards.Guarded((100, 7), torch.float32, guards.Layout(offset=1, row_pad=3))
+    assert g2.view.data_ptr() % guards.DATA_ALIGN == 4
+    assert g2.guards_intact()[0]
+    g2.backing[g2.start - 1000] = 0.0                    # inside the alignment slack before the data
+    assert not g2.guards_intact()[0]
+
+
+def test_read_dominated_tasks_use_read_bandwidth(tmp_path):
+    from judge import config, jobs
+    c = db.connect(tmp_path / "bw.db")
+    assert jobs.current_bw(c, load_task("cross_entropy")) == config.FALLBACK_READ_BW_GBS
+    assert jobs.current_bw(c, load_task("softmax")) == config.FALLBACK_COPY_BW_GBS
+    db.add_bandwidth(c, "job-x", 48.0, 1.0, 51.0)
+    assert jobs.current_bw(c, load_task("cross_entropy")) == 51.0
+    assert jobs.current_bw(c, load_task("rmsnorm")) == 48.0

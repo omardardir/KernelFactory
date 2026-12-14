@@ -1,0 +1,16 @@
+{
+ "task": "swiglu",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "vLLM act_and_mul port",
+ "mode": "full",
+ "cuda_source": "\n__device__ __forceinline__ float silu_f(float v) { return v / (1.0f + __expf(-v)); }\nextern \"C\" __global__ void act_and_mul_kernel(float* __restrict__ out, const float* __restrict__ input,\n                                              int d, long long in_stride) {\n  const long long token_idx = blockIdx.x;\n  const float* row = input + token_idx * in_stride;\n  for (int idx = threadIdx.x; idx < d; idx += blockDim.x) {\n    const float x = __ldg(&row[idx]);\n    const float y = __ldg(&row[d + idx]);\n    out[token_idx * d + idx] = silu_f(x) * y;\n  }\n}\n",
+ "kernel_names": [
+  "act_and_mul_kernel"
+ ],
+ "nvrtc_options": [],
+ "launcher": "def launch(k, x, out):\n    T, d = out.shape[0], out.shape[1]\n    k.act_and_mul_kernel(grid=(T, 1, 1), block=(min(d, 1024), 1, 1), args=[out, x, d, i64(x.stride(0))])\n",
+ "_expect": [
+  "ACCEPT"
+ ]
+}

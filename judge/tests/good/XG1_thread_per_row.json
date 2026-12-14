@@ -1,0 +1,16 @@
+{
+ "task": "cross_entropy",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "naive: one thread per row",
+ "mode": "full",
+ "cuda_source": "\n#define NEG_INF __int_as_float(0xff800000)\nextern \"C\" __global__ void xent_rows(const float* __restrict__ x, const long long* __restrict__ lab,\n                                     float* __restrict__ loss, int N, int V, long long xs, int ignore) {\n  int i = blockIdx.x * blockDim.x + threadIdx.x;\n  if (i >= N) return;\n  long long l = lab[i];\n  if (l == ignore) { loss[i] = 0.f; return; }\n  const float* r = x + (long long)i * xs;\n  float m = NEG_INF;\n  for (int j = 0; j < V; ++j) m = fmaxf(m, r[j]);\n  float s = 0.f;\n  for (int j = 0; j < V; ++j) s += expf(r[j] - m);\n  loss[i] = m + logf(s) - r[l];\n}\n",
+ "kernel_names": [
+  "xent_rows"
+ ],
+ "nvrtc_options": [],
+ "launcher": "def launch(k, logits, labels, loss):\n    N, V = logits.shape[0], logits.shape[1]\n    k.xent_rows(grid=(cdiv(N, 64), 1, 1), block=(64, 1, 1),\n                args=[logits, labels, loss, N, V, i64(logits.stride(0)), IGNORE_INDEX])\n",
+ "_expect": [
+  "ACCEPT"
+ ]
+}

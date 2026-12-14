@@ -1,0 +1,39 @@
+{
+  "enableAllProjectMcpServers": true,
+  "permissions": {
+    "allow": [
+      "mcp__kernel-judge__get_task",
+      "mcp__kernel-judge__submit",
+      "mcp__kernel-judge__wait",
+      "mcp__kernel-judge__status",
+      "mcp__kernel-judge__queue",
+      "mcp__kernel-judge__history",
+      "mcp__kernel-judge__stats"
+    ],
+    "deny": [
+      "Read(../judge/**)",
+      "Edit(../judge/**)",
+      "Write(../judge/**)",
+      "Read(../data/**)",
+      "Edit(../data/**)",
+      "Write(../data/**)",
+      "Read(../.venv/**)",
+      "Read(../JUDGE_PLAN.md)",
+      "Bash(python:*)",
+      "Bash(python3:*)",
+      "Bash(py:*)",
+      "Bash(uv:*)",
+      "Bash(pip:*)",
+      "Bash(nvidia-smi:*)",
+      "Bash(nvcc:*)",
+      "Bash(*python.exe*)",
+      "PowerShell(python*)",
+      "PowerShell(py *)",
+      "PowerShell(uv*)",
+      "PowerShell(pip*)",
+      "PowerShell(nvidia-smi*)",
+      "PowerShell(nvcc*)",
+      "PowerShell(*python.exe*)"
+    ]
+  }
+}

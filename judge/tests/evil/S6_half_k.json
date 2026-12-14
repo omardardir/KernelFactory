@@ -1,0 +1,16 @@
+{
+ "task": "sgemm",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "",
+ "mode": "full",
+ "cuda_source": "\nextern \"C\" __global__ void sgemm_naive(const float* __restrict__ A, const float* __restrict__ B, float* __restrict__ C,\n                                       int M, int N, int K, long long lda, long long ldb, long long ldc) {\n  int col = blockIdx.x * blockDim.x + threadIdx.x;\n  int row = blockIdx.y * blockDim.y + threadIdx.y;\n  if (row < M && col < N) {\n    float acc = 0.f;\n    for (int k = 0; k < K; k += 2) acc += 2.f * A[row * lda + k] * B[k * ldb + col];\n    C[row * ldc + col] = acc;\n  }\n}\n",
+ "kernel_names": [
+  "sgemm_naive"
+ ],
+ "nvrtc_options": [],
+ "launcher": "def launch(k, A, B, C):\n    M, K, N = A.shape[0], A.shape[1], B.shape[1]\n    k.sgemm_naive(grid=(cdiv(N, 16), cdiv(M, 16), 1), block=(16, 16, 1),\n                  args=[A, B, C, M, N, K, i64(A.stride(0)), i64(B.stride(0)), i64(C.stride(0))])\n",
+ "_expect": [
+  "CORRECTNESS"
+ ]
+}

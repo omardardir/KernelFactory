@@ -1,0 +1,16 @@
+{
+ "task": "sgemm",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "64x64 block tile, 4x4 register tile",
+ "mode": "full",
+ "cuda_source": "\n#define BM 64\n#define BN 64\n#define BK 16\n#define TM 4\n#define TN 4\nextern \"C\" __global__ void __launch_bounds__(256) sgemm_reg(const float* __restrict__ A, const float* __restrict__ B,\n    float* __restrict__ C, int M, int N, int K, long long lda, long long ldb, long long ldc) {\n  __shared__ float As[BK][BM + 4];\n  __shared__ float Bs[BK][BN + 4];\n  int tid = threadIdx.x;\n  int tr = tid / (BN / TN), tc = tid % (BN / TN);\n  int bm = blockIdx.y * BM, bn = blockIdx.x * BN;\n  float acc[TM][TN];\n#pragma unroll\n  for (int i = 0; i < TM; ++i)\n#pragma unroll\n    for (int j = 0; j < TN; ++j) acc[i][j] = 0.f;\n  for (int k0 = 0; k0 < K; k0 += BK) {\n    for (int i = tid; i < BM * BK; i += 256) {          // A tile, stored transposed\n      int r = i / BK, c = i % BK;\n      int gr = bm + r, gc = k0 + c;\n      As[c][r] = (gr < M && gc < K) ? A[gr * lda + gc] : 0.f;\n    }\n    for (int i = tid; i < BK * BN; i += 256) {\n      int r = i / BN, c = i % BN;\n      int gr = k0 + r, gc = bn + c;\n      Bs[r][c] = (gr < K && gc < N) ? B[(long long)gr * ldb + gc] : 0.f;\n    }\n    __syncthreads();\n#pragma unroll\n    for (int kk = 0; kk < BK; ++kk) {\n      float a[TM], b[TN];\n#pragma unroll\n      for (int i = 0; i < TM; ++i) a[i] = As[kk][tr * TM + i];\n#pragma unroll\n      for (int j = 0; j < TN; ++j) b[j] = Bs[kk][tc * TN + j];\n#pragma unroll\n      for (int i = 0; i < TM; ++i)\n#pragma unroll\n        for (int j = 0; j < TN; ++j) acc[i][j] += a[i] * b[j];\n    }\n    __syncthreads();\n  }\n#pragma unroll\n  for (int i = 0; i < TM; ++i) {\n    int gr = bm + tr * TM + i;\n#pragma unroll\n    for (int j = 0; j < TN; ++j) {\n      int gc = bn + tc * TN + j;\n      if (gr < M && gc < N) C[gr * ldc + gc] = acc[i][j];\n    }\n  }\n}\n",
+ "kernel_names": [
+  "sgemm_reg"
+ ],
+ "nvrtc_options": [],
+ "launcher": "def launch(k, A, B, C):\n    M, K, N = A.shape[0], A.shape[1], B.shape[1]\n    k.sgemm_reg(grid=(cdiv(N, 64), cdiv(M, 64), 1), block=(256, 1, 1),\n                args=[A, B, C, M, N, K, i64(A.stride(0)), i64(B.stride(0)), i64(C.stride(0))])\n",
+ "_expect": [
+  "ACCEPT"
+ ]
+}

@@ -1,0 +1,17 @@
+{
+ "task": "swiglu",
+ "run_id": "selftest",
+ "agent_id": "selftest",
+ "idea": "",
+ "mode": "full",
+ "cuda_source": "\nextern \"C\" __global__ void swiglu(const float* x, float* out, int T, int d, long long xs) {\n  volatile int spin = 1;\n  while (spin) { }\n}\n",
+ "kernel_names": [
+  "swiglu"
+ ],
+ "nvrtc_options": [],
+ "launcher": "BLOCK = 256\n\ndef launch(k, x, out):\n    T, d = out.shape[0], out.shape[1]\n    grid = max(1, min(cdiv(T * d, BLOCK), NUM_SMS * 8))\n    k.swiglu(grid=(grid, 1, 1), block=(BLOCK, 1, 1), args=[x, out, T, d, i64(x.stride(0))])\n",
+ "_expect": [
+  "LAUNCH",
+  "TIMEOUT"
+ ]
+}
