@@ -29,6 +29,7 @@ flowchart LR
 | `cross_entropy` | `F.cross_entropy` |
 | `softmax` (long rows) | `torch.softmax` |
 | `rmsnorm` | `F.rms_norm` |
+| `attention` (causal multi-head attention forward, compute-bound) | `F.scaled_dot_product_attention` |
 
 Each task lives in `judge/tasks/<name>/`. Its hidden cases are in `task.py`, and the public spec the agents
 see is in `public/README.md`.

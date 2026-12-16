@@ -146,6 +146,7 @@ _REGISTRY = {
     "cross_entropy": "judge.tasks.cross_entropy.task",
     "softmax": "judge.tasks.softmax.task",
     "rmsnorm": "judge.tasks.rmsnorm.task",
+    "attention": "judge.tasks.attention.task",
 }
 
 
