@@ -1,4 +1,4 @@
-# Setting up the judge on the RTX 5070 Ti (branch `gpu/rtx5070ti`)
+# Setting up the judge on the RTX 5070 Ti Laptop GPU (branch `gpu/rtx5070ti`)
 
 Everything in `judge/config.py` for this card is **provisional** (datasheet values). Nothing measured on this card
 is valid until steps 1-5 pass. Results from this card are a separate experiment: never mix them with the MX450's
@@ -65,9 +65,13 @@ Same prompts, run-id format and procedure as the MX450 runbook (`kf_kit/OMAR_RUN
 - The card has tensor cores. The tasks are FP32 on CUDA cores for comparability with the other GPUs, so this branch
   also rejects low-precision PTX in FP32 tasks: inline asm with .f16/.bf16/.tf32/fp8 types and mma/wgmma/tcgen05
   instructions (judge/static_rules.py).
-- 48 MB L2: L2_FLUSH_BYTES is 128 MB here. Bench shapes are unchanged, so the memory-bound kernels' working sets
+- L2 is 40-48 MB depending on the source (hwprobe reports the real size; put it in L2_BYTES). L2_FLUSH_BYTES is
+  128 MB, enough either way. Bench shapes are unchanged, so the memory-bound kernels' working sets
   (100-400 MB) still exceed L2.
-- Kernels run in well under 1 ms at these shapes (SGEMM t_min is about 0.4 ms). Check calibration CI widths carefully;
+- Kernels run in well under 1 ms at these shapes (SGEMM t_min is about 0.5-0.6 ms). Check calibration CI widths carefully;
   if they are much worse than the MX450's 0.21%, tell the team before running agents.
 - Max SM clock: nvidia-smi often reports ~3.1 GHz on this card; hwprobe enforces config >= that.
 
+- Laptop GPU: clocks and power limit depend on the laptop's TGP setting (60-115 W) and its power mode. Plug the
+  charger in, set the vendor's performance/turbo mode and Windows' best-performance power mode, and keep the same
+  setting for calibration and every run. Expect power-capped clocks under SGEMM, as on the MX450.

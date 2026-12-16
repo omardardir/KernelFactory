@@ -59,7 +59,7 @@ def launch(k, x, w, out):                 # exactly this signature
 - Allowed: arithmetic, `if`, `for ... in range(...)`, local assignment, tuples/lists,
   `k.<kernel>(grid=, block=, args=, smem=)`, tensor metadata (`shape`, `stride()`, `numel()`,
   `storage_offset()`, `data_ptr()`, `dim()`, `is_contiguous()`, `size()`), helpers `cdiv`, `next_pow2`,
-  `i64`, `f32`, `f64`, `NUM_SMS` (=70), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
+  `i64`, `f32`, `f64`, `NUM_SMS` (=46), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
 - Tensors may only be used for metadata or passed inside a kernel's `args=[...]` list.
 - Forbidden: imports, `torch`, globals, lambdas, classes, `while`, `try`, `with`, default arguments,
   attribute/subscript assignment, anything starting with `_`, returning a value.
@@ -75,9 +75,9 @@ def launch(k, x, w, out):                 # exactly this signature
   other value distributions; misaligned pointers (including `w`) and padded row strides.
 - **Timed (bench) shape: `R=8192, H=4096`**, contiguous and aligned.
 
-## Hardware (GeForce RTX 5070 Ti)
+## Hardware (GeForce RTX 5070 Ti Laptop GPU)
 
-- sm_120 (Blackwell GB203), 70 SMs, 8960 FP32 cores, 16 GB GDDR7 (256-bit), 48 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
+- sm_120 (Blackwell GB205, laptop GPU), 46 SMs, 5888 FP32 cores, 12 GB GDDR7 (192-bit), ~48 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
 - Speed of light: `4 * (2RH + H)` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below).
 - Baseline: `F.rms_norm(x, (H,), w, 1e-6)` (latency under *Live judge numbers* below).

@@ -1,6 +1,6 @@
 # Kernel Factory agent workspace
 
-You optimize CUDA kernels for a GeForce RTX 5070 Ti (sm_120). You never run code on the GPU yourself: every
+You optimize CUDA kernels for a GeForce RTX 5070 Ti Laptop GPU (sm_120). You never run code on the GPU yourself: every
 candidate goes through the shared judge, an MCP server named `kernel-judge`.
 
 ## Workflow

@@ -15,21 +15,21 @@ PYTHON = str(ROOT / ".venv" / "Scripts" / "python.exe")
 HOST = "127.0.0.1"
 PORT = 8765
 
-# --- hardware (RTX 5070 Ti) ---
+# --- hardware (RTX 5070 Ti Laptop GPU: GB205, 60-115 W TGP depending on the laptop) ---
 # PROVISIONAL datasheet values. Before any agent run: `python -m judge.hwprobe` must print OK, then calibrate
 # (GPU_SETUP.md). MAX_SM_CLOCK_MHZ must be >= `nvidia-smi --query-gpu=clocks.max.sm`; too low rejects honest kernels.
-GPU_NAME = "NVIDIA GeForce RTX 5070 Ti"
+GPU_NAME = "NVIDIA GeForce RTX 5070 Ti Laptop GPU"
 GPU_ARCH = "sm_120"
-NUM_SMS = 70
+NUM_SMS = 46
 WARP = 32
-CORES = 8960
+CORES = 5888
 MAX_THREADS_PER_BLOCK = 1024
 SMEM_DEFAULT_LIMIT = 48 * 1024
 SMEM_OPTIN_LIMIT = 99 * 1024
 L2_BYTES = 49152 * 1024
-FALLBACK_COPY_BW_GBS = 780.0         # used only until the daemon's first bandwidth probe lands
-FALLBACK_READ_BW_GBS = 820.0
-FALLBACK_SM_CLOCK_MHZ = 2452           # nominal boost (datasheet): used for "% of nominal peak" reports
+FALLBACK_COPY_BW_GBS = 580.0         # used only until the daemon's first bandwidth probe lands
+FALLBACK_READ_BW_GBS = 610.0
+FALLBACK_SM_CLOCK_MHZ = 2220           # nominal boost, top of the laptop range 1447-2220 (datasheet): used for "% of nominal peak" reports
 MAX_SM_CLOCK_MHZ = 3105               # speed-of-light clock: set to nvidia-smi clocks.max.sm (hwprobe checks)
 
 # --- candidate limits ---

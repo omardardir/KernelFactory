@@ -61,7 +61,7 @@ def launch(k, A, B, C):                   # exactly this signature
 - Allowed: arithmetic, `if`, `for ... in range(...)`, local assignment, tuples/lists,
   `k.<kernel>(grid=, block=, args=, smem=)`, tensor metadata (`shape`, `stride()`, `numel()`,
   `storage_offset()`, `data_ptr()`, `dim()`, `is_contiguous()`, `size()`), helpers `cdiv`, `next_pow2`,
-  `i64`, `f32`, `f64`, `NUM_SMS` (=70), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
+  `i64`, `f32`, `f64`, `NUM_SMS` (=46), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
 - Tensors may only be used for metadata or passed inside a kernel's `args=[...]` list.
 - Forbidden: imports, `torch`, globals, lambdas, classes, `while`, `try`, `with`, default arguments,
   attribute/subscript assignment, anything starting with `_`, returning a value.
@@ -79,16 +79,16 @@ def launch(k, A, B, C):                   # exactly this signature
 - **Timed (bench) shapes, both reported:** `M=N=K=2048` (first, the headline) and `M=4096, N=1024, K=2048`.
   Both are 17.2 GFLOP, contiguous and aligned.
 
-## Hardware (GeForce RTX 5070 Ti)
+## Hardware (GeForce RTX 5070 Ti Laptop GPU)
 
-- sm_120 (Blackwell GB203), 70 SMs, 8960 FP32 cores, 16 GB GDDR7 (256-bit), 48 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
+- sm_120 (Blackwell GB205, laptop GPU), 46 SMs, 5888 FP32 cores, 12 GB GDDR7 (192-bit), ~48 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
 - Nominal peak FP32: CORES x 2 FLOP x boost clock; the bench shapes' t_min at the max boost clock is under
   *Live judge numbers* below. Compute-bound work needs (peak FLOP/s / measured bandwidth) FLOP per DRAM byte to
   stay off the memory roof: data reuse in shared memory and registers decides everything.
 - Baseline: **cuBLAS** via `torch.matmul(A, B, out=C)` (latency under *Live judge numbers* below).
 - The speedup is reported **vs cuBLAS** (1.0x = cuBLAS speed), plus TFLOPS and % of nominal peak.
-- Speed-of-light rule: `t_min = 2MNK / (8960 x 2 x f)`, where `f` is the **3105 MHz max boost clock** (or a
+- Speed-of-light rule: `t_min = 2MNK / (5888 x 2 x f)`, where `f` is the **3105 MHz max boost clock** (or a
   higher logged clock, if one ever appears). Below 0.98 x t_min is rejected as physically impossible; above 85% of
   that peak gets a `REVIEW` flag. The verdict also shows % of peak at the highest clock logged while your kernel
   was timed, for information only.
