@@ -77,7 +77,7 @@ def launch(k, x, out):                    # exactly this signature
 
 ## Hardware (GeForce RTX 3050 Laptop GPU)
 
-- sm_86 (Ampere GA107, laptop GPU), 16 SMs, 2048 FP32 cores, 4 GB GDDR6 (128-bit), ~2 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
+- sm_86 (Ampere GA107, laptop GPU), 16 SMs, 2048 FP32 cores, 4 GB GDDR6 (128-bit), 1.5 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
 - Speed of light for this task: `12 * T * d` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below).
 - Eager PyTorch baseline: `torch.mul(F.silu(x[:, :d]), x[:, d:], out=out)` (latency under *Live judge numbers* below).

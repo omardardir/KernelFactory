@@ -77,7 +77,7 @@ def launch(k, x, w, out):                 # exactly this signature
 
 ## Hardware (GeForce RTX 3050 Laptop GPU)
 
-- sm_86 (Ampere GA107, laptop GPU), 16 SMs, 2048 FP32 cores, 4 GB GDDR6 (128-bit), ~2 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
+- sm_86 (Ampere GA107, laptop GPU), 16 SMs, 2048 FP32 cores, 4 GB GDDR6 (128-bit), 1.5 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
 - Speed of light: `4 * (2RH + H)` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below).
 - Baseline: `F.rms_norm(x, (H,), w, 1e-6)` (latency under *Live judge numbers* below).

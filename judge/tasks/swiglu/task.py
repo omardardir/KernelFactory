@@ -30,7 +30,7 @@ class SwiGLU(Task):
     atol = 1e-4
     rtol = 1e-4
     deterministic = True
-    max_plausible_speedup = 1.8
+    max_plausible_speedup = 1.85
     bound = "memory"
     launcher_constants = {}
 

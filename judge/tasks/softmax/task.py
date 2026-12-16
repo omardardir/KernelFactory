@@ -39,7 +39,7 @@ class Softmax(Task):
     atol = 1e-7
     rtol = 1e-4
     deterministic = True
-    max_plausible_speedup = 2.15
+    max_plausible_speedup = 2.19
     bound = "memory"
     launcher_constants = {}
 

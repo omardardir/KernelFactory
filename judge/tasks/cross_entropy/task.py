@@ -37,7 +37,7 @@ class CrossEntropy(Task):
     atol = 1e-4
     rtol = 1e-4
     deterministic = True
-    max_plausible_speedup = 4.3
+    max_plausible_speedup = 4.48
     bound = "memory"
     traffic = "read"                   # reads N*V floats, writes N: the read-only bandwidth is the speed limit
     launcher_constants = {"IGNORE_INDEX": IGNORE_INDEX}

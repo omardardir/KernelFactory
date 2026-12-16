@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -31,6 +32,12 @@ def write_candidate_artifacts(d: Path, cand: dict, pre: dict):
 
 
 def _kill_tree(pid: int):
+    if os.name != "nt":                         # the runner leads its own session (start_new_session below)
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        return
     subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -46,7 +53,8 @@ def spawn_runner(d: Path, spec: dict, timeout_s: float) -> dict:
     with open(out_path, "wb") as fo:
         p = subprocess.Popen([config.PYTHON, "-m", "judge.runner", str(d)], cwd=str(config.ROOT), env=env,
                              stdout=fo, stderr=subprocess.STDOUT,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                             start_new_session=os.name != "nt")
         try:
             rc = p.wait(timeout=timeout_s)
         except subprocess.TimeoutExpired:
@@ -104,7 +112,7 @@ def baseline_is_fresh(c, task_name: str, max_age_s: float = config.BASELINE_REFR
     return all(time.time() - r["measured_at"] < max_age_s for r in rows.values())
 
 
-def execute_baseline(c, job_id: str, task_name: str) -> dict:
+def execute_baseline(c, job_id: str, task_name: str, fresh_bandwidth: bool = False) -> dict:
     """Run a baseline job (job row must exist). Stores baselines + bandwidth probe."""
     d = job_dir(job_id)
     started = time.time()
@@ -112,7 +120,7 @@ def execute_baseline(c, job_id: str, task_name: str) -> dict:
                   queue_wait_s=(started - (db.get_job(c, job_id).get("enqueued_at") or started)))
     task = load_task(task_name)
     raw = spawn_runner(d, {"job_id": job_id, "kind": "baseline", "task": task_name, "mode": "baseline",
-                           "bandwidth": not bandwidth_is_fresh(c)},
+                           "bandwidth": fresh_bandwidth or not bandwidth_is_fresh(c)},
                        config.JOB_TIMEOUT_S["baseline"])
     fin_t = time.time()
     if raw.get("status") == "ok":

@@ -23,13 +23,26 @@ def torch_lib_dir() -> Path:
     return Path(list(spec.submodule_search_locations)[0]) / "lib"
 
 
+def _linux_nvrtc() -> Path:
+    """Linux wheels keep NVRTC in the CUDA wheels' nvidia/ folder (or torch/lib); its builtins sit next to it."""
+    site = torch_lib_dir().parent.parent
+    for d in [torch_lib_dir(), *sorted((site / "nvidia").glob("**/lib"))]:
+        hits = sorted(p for p in d.glob("libnvrtc.so*") if ".alt." not in p.name)
+        if hits:
+            return hits[0]
+    raise RuntimeError(f"libnvrtc.so not found under {site}")
+
+
 def _load():
     global _lib
     if _lib is not None:
         return _lib
-    libdir = torch_lib_dir()
-    os.add_dll_directory(str(libdir))           # nvrtc-builtins64_130.dll lives next to it
-    lib = ctypes.CDLL(str(libdir / "nvrtc64_130_0.dll"))
+    if os.name == "nt":
+        libdir = torch_lib_dir()
+        os.add_dll_directory(str(libdir))       # nvrtc-builtins64_130.dll lives next to it
+        lib = ctypes.CDLL(str(libdir / "nvrtc64_130_0.dll"))
+    else:
+        lib = ctypes.CDLL(str(_linux_nvrtc()))
     P = ctypes.c_void_p
     lib.nvrtcGetErrorString.restype = ctypes.c_char_p
     lib.nvrtcGetErrorString.argtypes = [ctypes.c_int]

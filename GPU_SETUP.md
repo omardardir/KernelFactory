@@ -5,15 +5,15 @@ is valid until steps 1-5 pass. Results from this card are a separate experiment:
 or another card's in one comparison.
 
 ## 0. Environment (once)
-```powershell
-git checkout gpu/rtx3050laptop
-py -3.14 -m venv .venv
-uv pip install --python .venv\Scripts\python.exe "torch==2.13.0+cu130" "numpy==2.5.3" "mcp==2.0.0" "pytest==9.1.1" --index-url https://download.pytorch.org/whl/cu130 --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match
+Windows Smart App Control blocks PyTorch's unsigned `torch.dll` on this laptop (WinError 4551), so the judge runs in
+WSL2 Ubuntu. Timings from WSL2 may not match native Windows ones. In Ubuntu, from the repo folder:
+```bash
+uv venv --python 3.13 ~/.kernelfactory/venv
+uv pip install --python ~/.kernelfactory/venv/bin/python "torch==2.13.0+cu130" "numpy==2.5.3" "mcp==2.0.0" "pytest==9.1.1" --index-url https://download.pytorch.org/whl/cu130 --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match
+export KF_DATA_DIR=~/.kernelfactory/data      # keep SQLite on the Linux disk
 ```
-
-This laptop uses the installed, signed Python 3.14 instead of the pinned 3.13: Windows Smart App Control blocks uv's
-unsigned Python 3.13 build. The package pins are unchanged. Smart App Control also blocks PyTorch's unsigned DLLs
-(`torch.dll`, WinError 4551), so on this laptop nothing has run yet.
+Wherever a step below says `.venv\Scripts\python.exe`, use `~/.kernelfactory/venv/bin/python`.
+Status and results: `results/rtx-3050-laptop/summary.md`.
 
 ## 1. Hardware check
 ```powershell

@@ -9,9 +9,12 @@ from __future__ import annotations
 import argparse
 import ctypes
 import json
+import os
+import platform
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from judge import config, db
 from judge.run_local import ensure_baseline, judge_candidate
@@ -26,9 +29,13 @@ def power_state() -> str:
     smi = subprocess.run(["nvidia-smi", "-q", "-d", "POWER"], capture_output=True, text=True).stdout
     lim = {k: next((ln.split(":")[1].strip() for ln in smi.splitlines() if ln.strip().startswith(k)), "?")
            for k in ("Current Power Limit", "Default Power Limit")}
-    st = (ctypes.c_ubyte * 12)()
-    ctypes.windll.kernel32.GetSystemPowerStatus(st)
-    src = {0: "ON BATTERY", 1: "charger connected"}.get(st[0], "power source unknown")
+    if os.name == "nt":
+        st = (ctypes.c_ubyte * 12)()
+        ctypes.windll.kernel32.GetSystemPowerStatus(st)
+        online = st[0]
+    else:                                       # WSL exposes the charger as an online mains supply
+        online = max((int(p.read_text()) for p in Path("/sys/class/power_supply").glob("*/online")), default=255)
+    src = {0: "ON BATTERY", 1: "charger connected"}.get(online, "power source unknown")
     return f"{src}, GPU power limit {lim['Current Power Limit']} (default {lim['Default Power Limit']})"
 
 
@@ -57,6 +64,7 @@ def to_markdown(rep: dict) -> str:
          f"Run {rep['started']}, mode `{rep['mode']}`, {rep['elapsed_s'] / 60:.1f} min. Every job ran in a fresh "
          "process through the normal judge path.", "",
          f"- nvidia-smi: {rep['nvidia_smi']}",
+         f"- Platform: {rep['platform']}",
          f"- Power at start: {rep['power_start']}; at end: {rep['power_end']}",
          f"- Bandwidth used for the speed limit: {f(bw.get('gbs'), '.1f')} GB/s read+write, "
          f"{f(bw.get('read_gbs'), '.1f')} GB/s read-only", "",
@@ -69,8 +77,8 @@ def to_markdown(rep: dict) -> str:
             flags = ", ".join(json.loads(k["flags"] or "[]")) or "-"
             verdict = k["verdict"] + (f" ({k['category']})" if k["category"] else "")
             L.append(f"| {t['task']} | {k['name']} | {verdict} | {f(k['latency_ms'], '.3f')} | {f(base, '.3f')} "
-                     f"({t['baseline_label']}) | {f(k['speedup'], '.2f')}x | "
-                     f"{f(100 * k['sol'] if k['sol'] else None, '.1f')}% | {flags} |")
+                     f"({t['baseline_label']}) | {f(k['speedup'], '.2f') + 'x' if k['speedup'] else '-'} | "
+                     f"{f(100 * k['sol'], '.1f') + '%' if k['sol'] else '-'} | {flags} |")
     L += ["", "## Full verdicts", ""]
     for t in rep["tasks"]:
         for k in t["kernels"]:
@@ -94,7 +102,7 @@ def main(argv=None) -> int:
     t0 = time.time()
     tasks = [run_task(c, n, a.mode) for n in a.tasks.split(",")]
     bw = db.latest_bandwidth(c)
-    rep = {"gpu": smi.split(",")[0], "nvidia_smi": smi, "power_start": power0, "power_end": power_state(), "mode": a.mode,
+    rep = {"gpu": smi.split(",")[0], "nvidia_smi": smi, "platform": f"{platform.platform()}, Python {platform.python_version()}", "power_start": power0, "power_end": power_state(), "mode": a.mode,
            "started": time.strftime("%Y-%m-%d %H:%M", time.localtime(t0)), "elapsed_s": time.time() - t0,
            "bandwidth": dict(bw) if bw else None, "tasks": tasks}
     OUT_DIR.mkdir(parents=True, exist_ok=True)

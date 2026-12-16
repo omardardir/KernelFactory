@@ -161,8 +161,11 @@ async def main_async(a):
     finally:
         if proc:
             # kill the whole tree: on Windows terminate() leaves the preflight workers orphaned
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                proc.terminate()
             proc.wait(timeout=10)
 
 

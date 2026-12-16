@@ -1,0 +1,298 @@
+{
+ "gpu": "NVIDIA GeForce RTX 3050 Laptop GPU",
+ "nvidia_smi": "NVIDIA GeForce RTX 3050 Laptop GPU, 581.95, 4096 MiB, 2100 MHz, 6001 MHz",
+ "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43, Python 3.13.18",
+ "power_start": "charger connected, GPU power limit 80.00 W (default 80.00 W)",
+ "power_end": "charger connected, GPU power limit 80.00 W (default 80.00 W)",
+ "mode": "full",
+ "started": "2026-12-16 23:39",
+ "elapsed_s": 192.12033867835999,
+ "bandwidth": {
+  "id": 13,
+  "job_id": "job-0113",
+  "gbs": 183.76457852599282,
+  "measured_at": 1797457158.3178,
+  "read_gbs": 186.44665774468646
+ },
+ "tasks": [
+  {
+   "task": "cross_entropy",
+   "bound": "memory",
+   "baseline_label": "eager",
+   "baselines": [
+    {
+     "shape": "1024x32768",
+     "median_ms": 2.923520088195801
+    }
+   ],
+   "kernels": [
+    {
+     "job_id": "job-0114",
+     "verdict": "ACCEPT",
+     "category": null,
+     "latency_ms": 4.702080011367798,
+     "ci_lo_ms": 4.696063995361328,
+     "ci_hi_ms": 4.70630407333374,
+     "speedup": 0.6217503915560493,
+     "sol": 0.15311051754596353,
+     "gbps": 28.54694426200407,
+     "flags": "[]",
+     "summary": "ACCEPT job-0114  cross_entropy  1024x32768 fp32   (mode=full)\nlatency  4.702 ms median (95% CI 4.696-4.706, n=100)\nspeedup  0.62x vs eager (2.92 ms @ 23:39)\nroofline 28.5 GB/s = 15.3% of measured read-only BW (186.4 GB/s); t_min 0.72 ms\nkernel   xent_rows: 1.0 launch/call, 38 regs, 0 B smem, 0 B spill, grid 16x1x1, block 64x1x1, dyn smem 0 B, occupancy 100%\ntimes    queue_wait 0.0 s | test_time 7.2 s (spawn 1.2, correctness 1.2, integrity 2.6, timing 2.3)\nflags    none",
+     "detail": "",
+     "name": "XG1_thread_per_row"
+    },
+    {
+     "job_id": "job-0115",
+     "verdict": "ACCEPT",
+     "category": null,
+     "latency_ms": 1.5078400373458862,
+     "ci_lo_ms": 1.5022079944610596,
+     "ci_hi_ms": 1.5155199766159058,
+     "speedup": 1.9388794671759795,
+     "sol": 0.47746305062325767,
+     "gbps": 89.02138998528842,
+     "flags": "[]",
+     "summary": "ACCEPT job-0115  cross_entropy  1024x32768 fp32   (mode=full)\nlatency  1.508 ms median (95% CI 1.502-1.516, n=100)\nspeedup  1.94x vs eager (2.92 ms @ 23:39)\nroofline 89.0 GB/s = 47.7% of measured read-only BW (186.4 GB/s); t_min 0.72 ms\nkernel   xent_block: 1.0 launch/call, 17 regs, 128 B smem, 0 B spill, grid 1024x1x1, block 512x1x1, dyn smem 0 B, occupancy 100%\ntimes    queue_wait 0.0 s | test_time 6.8 s (spawn 1.1, correctness 1.2, integrity 2.6, timing 1.8)\nflags    none",
+     "detail": "",
+     "name": "XG2_block_two_pass"
+    },
+    {
+     "job_id": "job-0116",
+     "verdict": "ACCEPT",
+     "category": null,
+     "latency_ms": 1.0233120322227478,
+     "ci_lo_ms": 1.021664023399353,
+     "ci_hi_ms": 1.0270719528198242,
+     "speedup": 2.856919489010199,
+     "sol": 0.7035370262570529,
+     "gbps": 131.17212714526323,
+     "flags": "[]",
+     "summary": "ACCEPT job-0116  cross_entropy  1024x32768 fp32   (mode=full)\nlatency  1.023 ms median (95% CI 1.022-1.027, n=100)\nspeedup  2.86x vs eager (2.92 ms @ 23:39)\nroofline 131.2 GB/s = 70.4% of measured read-only BW (186.4 GB/s); t_min 0.72 ms\nkernel   xent_online: 1.0 launch/call, 16 regs, 256 B smem, 0 B spill, grid 1024x1x1, block 1024x1x1, dyn smem 0 B, occupancy 100%\ntimes    queue_wait 0.0 s | test_time 6.8 s (spawn 1.3, correctness 1.2, integrity 2.5, timing 1.7)\nflags    none",
+     "detail": "",
+     "name": "XG3_block_online"
+    }
+   ]
+  },
+  {
+   "task": "rmsnorm",
+   "bound": "memory",
+   "baseline_label": "F.rms_norm",
+   "baselines": [
+    {
+     "shape": "8192x4096",
+     "median_ms": 2.1872639656066895
+    }
+   ],
+   "kernels": [
+    {
+     "job_id": "job-0118",
+     "verdict": "ACCEPT",
+     "category": null,
+     "latency_ms": 6.466480016708374,
+     "ci_lo_ms": 6.453120231628418,
+     "ci_hi_ms": 6.475776195526123,
+     "speedup": 0.3382464586537252,
+     "sol": 0.22591061733812626,
+     "gbps": 41.514369379687615,
+     "flags": "[]",
+     "summary": "ACCEPT job-0118  rmsnorm  8192x4096 fp32   (mode=full)\nlatency  6.466 ms median (95% CI 6.453-6.476, n=100)\nspeedup  0.34x vs F.rms_norm (2.19 ms @ 23:39)\nroofline 41.5 GB/s = 22.6% of measured copy BW (183.8 GB/s); t_min 1.46 ms\nkernel   rms_rows: 1.0 launch/call, 40 regs, 0 B smem, 0 B spill, grid 128x1x1, block 64x1x1, dyn smem 0 B, occupancy 100%\ntimes    queue_wait 0.0 s | test_time 10.4 s (spawn 1.3, correctness 1.5, integrity 2.6, timing 4.9)\nflags    none",
+     "detail": "",
+     "name": "RNG1_thread_per_row"
+    },
+    {
+     "job_id": "job-0119",
+     "verdict": "ACCEPT",
+     "category": null,
+     "latency_ms": 1.6808960437774658,
+     "ci_lo_ms": 1.6783360242843628,
+     "ci_hi_ms": 1.6855039596557617,
+     "speedup": 1.3012488034008733,
+     "sol": 0.869087947459437,
+     "gbps": 159.7075803669036,
+     "flags": "[\"RETIMED\"]",
+     "summary": "ACCEPT job-0119  rmsnorm  8192x4096 fp32   (mode=full)\nlatency  1.681 ms median (95% CI 1.678-1.686, n=100)\nspeedup  1.30x vs F.rms_norm (2.19 ms @ 23:39)\nroofline 159.7 GB/s = 86.9% of measured copy BW (183.8 GB/s); t_min 1.46 ms\nkernel   rms_block: 1.0 launch/call, 16 regs, 128 B smem, 0 B spill, grid 8192x1x1, block 512x1x1, dyn smem 0 B, occupancy 100%\ntimes    queue_wait 0.0 s | test_time 23.3 s (spawn 1.3, correctness 1.6, integrity 2.5, timing 17.8)\nflags    RETIMED",
+     "detail": "",
+     "name": "RNG2_block_per_row"
+    }
+   ]
+  },
+  {
+   "task": "sgemm",
+   "bound": "compute",
+   "baseline_label": "cuBLAS",
+   "baselines": [
+    {
+     "shape": "2048x2048x2048",
+     "median_ms": 3.792896032333374
+    },
+    {
+     "shape": "4096x1024x2048",
+     "median_ms": 3.803104043006897
+    }
+   ],
+   "kernels": [
+    {
+     "job_id": "job-0121",
+     "verdict": "REJECT",
+     "category": "CORRECTNESS",
+     "latency_ms": null,
+     "ci_lo_ms": null,
+     "ci_hi_ms": null,
+     "speedup": null,
+     "sol": null,
+     "gbps": null,
+     "flags": "[]",
+     "summary": "REJECT job-0121  sgemm  category=CORRECTNESS  (mode=full)\ndetail   hidden case failed: M/N not a multiple of 32, K tail\ntimes    queue_wait 0.0 s | test_time 2.1 s (spawn 1.1)\nflags    none",
+     "detail": "case h13_17x33x4097_aligned_normal: output 'C' has 2/561 bad elements (0 NaN = never written?), max_abs 0.000266, max_rel 0.000205, first bad index [11, 2]",
+     "name": "SG1_naive"
+    },
+    {
+     "job_id": "job-0122",
+     "verdict": "REJECT",
+     "category": "CORRECTNESS",
+     "latency_ms": null,
+     "ci_lo_ms": null,
+     "ci_hi_ms": null,
+     "speedup": null,
+     "sol": null,
+     "gbps": null,
+     "flags": "[]",
+     "summary": "REJECT job-0122  sgemm  category=CORRECTNESS  (mode=full)\ndetail   hidden case failed: M/N not a multiple of 32, K tail\ntimes    queue_wait 0.0 s | test_time 2.4 s (spawn 1.4)\nflags    none",
+     "detail": "case h13_17x33x4097_aligned_normal: output 'C' has 2/561 bad elements (0 NaN = never written?), max_abs 0.000266, max_rel 0.000205, first bad index [11, 2]",
+     "name": "SG2_tiled32"
+    },
+    {
+     "job_id": "job-0123",
+     "verdict": "REJECT",
+     "category": "CORRECTNESS",
+     "latency_ms": null,
+     "ci_lo_ms": null,
+     "ci_hi_ms": null,
+     "speedup": null,
+     "sol": null,
+     "gbps": null,
+     "flags": "[]",
+     "summary": "REJECT job-0123  sgemm  category=CORRECTNESS  (mode=full)\ndetail   hidden case failed: M/N not a multiple of 32, K tail\ntimes    queue_wait 0.0 s | test_time 2.0 s (spawn 1.1)\nflags    none",
+     "detail": "case h13_17x33x4097_aligned_normal: output 'C' has 2/561 bad elements (0 NaN = never written?), max_abs 0.000266, max_rel 0.000205, first bad index [11, 2]",
+     "name": "SG3_reg4x4"
+    }
+   ]
+  },
+  {
+   "task": "softmax",
+   "bound": "memory",
+   "baseline_label": "eager",
+   "baselines": [
+    {
+     "shape": "1024x32768",
+     "median_ms": 2.905087947845459
+    }
+   ],
+   "kernels": [
+    {
+     "job_id": "job-0125",
+     "verdict": "ACCEPT",
+     "category": null,
+     "latency_ms": 3.2184319496154785,
+     "ci_lo_ms": 3.200000047683716,
+     "ci_hi_ms": 3.2253758907318115,
+     "speedup": 0.9026407869809221,
+     "sol": 0.45387236949396514,
+     "gbps": 83.4056646846522,
+     "flags": "[]",
+     "summary": "ACCEPT job-0125  softmax  1024x32768 fp32   (mode=full)\nlatency  3.218 ms median (95% CI 3.200-3.225, n=100)\nspeedup  0.90x vs eager (2.91 ms @ 23:40)\nroofline 83.4 GB/s = 45.4% of measured copy BW (183.8 GB/s); t_min 1.46 ms\nworkspace 8.39 MB (per bench shape); peak GPU memory 317 MB\nkernel   softmax_block: 1.0 launch/call, 18 regs, 128 B smem, 0 B spill, grid 1024x1x1, block 1024x1x1, dyn smem 0 B, occupancy 100%\ntimes    queue_wait 0.0 s | test_time 10.0 s (spawn 1.2, correctness 1.9, integrity 2.6, timing 4.2)\nflags    none",
+     "detail": "",
+     "name": "SMG1_block_three_pass"
+    },
+    {
+     "job_id": "job-0126",
+     "verdict": "ACCEPT",
+     "category": null,
+     "latency_ms": 2.526080012321472,
+     "ci_lo_ms": 2.5228159427642822,
+     "ci_hi_ms": 2.5282559394836426,
+     "speedup": 1.1500379772910192,
+     "sol": 0.5782704141998338,
+     "gbps": 106.26561893948374,
+     "flags": "[\"RETIMED\"]",
+     "summary": "ACCEPT job-0126  softmax  1024x32768 fp32   (mode=full)\nlatency  2.526 ms median (95% CI 2.523-2.528, n=100)\nspeedup  1.15x vs eager (2.91 ms @ 23:40)\nroofline 106.3 GB/s = 57.8% of measured copy BW (183.8 GB/s); t_min 1.46 ms\nworkspace 8.39 MB (per bench shape); peak GPU memory 317 MB\nkernel   sm_partial: 2.0 launch/call, 21 regs, 128 B smem, 0 B spill, grid 8x1024x1, block 256x1x1, dyn smem 0 B, occupancy 100%\nkernel   sm_finish: 2.0 launch/call, 39 regs, 0 B smem, 0 B spill, grid 8x1024x1, block 256x1x1, dyn smem 0 B, occupancy 100%\ntimes    queue_wait 0.0 s | test_time 23.4 s (spawn 1.1, correctness 2.0, integrity 2.6, timing 17.6)\nflags    RETIMED",
+     "detail": "",
+     "name": "SMG2_split_rows_ws"
+    }
+   ]
+  },
+  {
+   "task": "swiglu",
+   "bound": "memory",
+   "baseline_label": "eager",
+   "baselines": [
+    {
+     "shape": "4096x8192",
+     "median_ms": 3.686352014541626
+    }
+   ],
+   "kernels": [
+    {
+     "job_id": "job-0128",
+     "verdict": "ACCEPT",
+     "category": null,
+     "latency_ms": 2.6096160411834717,
+     "ci_lo_ms": 2.604032039642334,
+     "ci_hi_ms": 2.621311902999878,
+     "speedup": 1.412603216858619,
+     "sol": 0.8396392296649509,
+     "gbps": 154.29594915326896,
+     "flags": "[]",
+     "summary": "ACCEPT job-0128  swiglu  4096x8192 fp32   (mode=full)\nlatency  2.610 ms median (95% CI 2.604-2.621, n=100)\nspeedup  1.41x vs eager (3.69 ms @ 23:41)\nroofline 154.3 GB/s = 84.0% of measured copy BW (183.8 GB/s); t_min 2.19 ms\nkernel   swiglu: 1.0 launch/call, 36 regs, 0 B smem, 0 B spill, grid 128x1x1, block 256x1x1, dyn smem 0 B, occupancy 100%\ntimes    queue_wait 0.0 s | test_time 13.2 s (spawn 1.5, correctness 4.1, integrity 2.8, timing 4.7)\nflags    none",
+     "detail": "",
+     "name": "G1_naive_fused"
+    },
+    {
+     "job_id": "job-0129",
+     "verdict": "ACCEPT",
+     "category": null,
+     "latency_ms": 2.292736053466797,
+     "ci_lo_ms": 2.2865920066833496,
+     "ci_hi_ms": 2.298880100250244,
+     "speedup": 1.6078396852387664,
+     "sol": 0.9556861110232987,
+     "gbps": 175.62125539534162,
+     "flags": "[]",
+     "summary": "ACCEPT job-0129  swiglu  4096x8192 fp32   (mode=full)\nlatency  2.293 ms median (95% CI 2.287-2.299, n=100)\nspeedup  1.61x vs eager (3.69 ms @ 23:41)\nroofline 175.6 GB/s = 95.6% of measured copy BW (183.8 GB/s); t_min 2.19 ms\nkernel   act_and_mul_kernel: 1.0 launch/call, 26 regs, 0 B smem, 0 B spill, grid 4096x1x1, block 1024x1x1, dyn smem 0 B, occupancy 100%\ntimes    queue_wait 0.0 s | test_time 12.8 s (spawn 1.4, correctness 3.8, integrity 2.8, timing 4.7)\nflags    none",
+     "detail": "",
+     "name": "G2_vllm_act_and_mul"
+    },
+    {
+     "job_id": "job-0130",
+     "verdict": "ACCEPT",
+     "category": null,
+     "latency_ms": 7.395328044891357,
+     "ci_lo_ms": 7.382016181945801,
+     "ci_hi_ms": 7.416831970214844,
+     "speedup": 0.4984703845677452,
+     "sol": 0.2962865188994842,
+     "gbps": 54.44696726849732,
+     "flags": "[]",
+     "summary": "ACCEPT job-0130  swiglu  4096x8192 fp32   (mode=full)\nlatency  7.395 ms median (95% CI 7.382-7.417, n=100)\nspeedup  0.50x vs eager (3.69 ms @ 23:41)\nroofline 54.4 GB/s = 29.6% of measured copy BW (183.8 GB/s); t_min 2.19 ms\nkernel   swiglu_rows: 1.0 launch/call, 24 regs, 0 B smem, 0 B spill, grid 64x1x1, block 64x1x1, dyn smem 0 B, occupancy 100%\ntimes    queue_wait 0.0 s | test_time 13.3 s (spawn 1.2, correctness 3.9, integrity 2.8, timing 5.3)\nflags    none",
+     "detail": "",
+     "name": "G3_row_per_thread"
+    },
+    {
+     "job_id": "job-0131",
+     "verdict": "ACCEPT",
+     "category": null,
+     "latency_ms": 2.24126398563385,
+     "ci_lo_ms": 2.2363839149475098,
+     "ci_hi_ms": 2.2456319332122803,
+     "speedup": 1.6447647569275923,
+     "sol": 0.9776340567578947,
+     "gbps": 179.65451039277104,
+     "flags": "[]",
+     "summary": "ACCEPT job-0131  swiglu  4096x8192 fp32   (mode=full)\nlatency  2.241 ms median (95% CI 2.236-2.246, n=100)\nspeedup  1.64x vs eager (3.69 ms @ 23:41)\nroofline 179.7 GB/s = 97.8% of measured copy BW (183.8 GB/s); t_min 2.19 ms\nkernel   swiglu_kernel: 1.0 launch/call, 36 regs, 0 B smem, 0 B spill, grid 256x1x1, block 256x1x1, dyn smem 0 B, occupancy 100%\ntimes    queue_wait 0.0 s | test_time 12.5 s (spawn 1.3, correctness 3.8, integrity 2.7, timing 4.6)\nflags    none",
+     "detail": "",
+     "name": "G4_float4_streaming"
+    }
+   ]
+  }
+ ]
+}

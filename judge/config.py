@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -10,7 +11,8 @@ DATA_DIR = Path(os.environ.get("KF_DATA_DIR", ROOT / "data"))
 ARTIFACTS_DIR = DATA_DIR / "artifacts"
 DB_PATH = DATA_DIR / "judge.db"
 CACHE_DIR = JUDGE_DIR / "cache"
-PYTHON = str(ROOT / ".venv" / "Scripts" / "python.exe")
+# On Linux/WSL the venv lives outside the repo, so runners use the interpreter the judge was started with.
+PYTHON = str(ROOT / ".venv" / "Scripts" / "python.exe") if os.name == "nt" else sys.executable
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -26,9 +28,9 @@ CORES = 2048
 MAX_THREADS_PER_BLOCK = 1024
 SMEM_DEFAULT_LIMIT = 48 * 1024
 SMEM_OPTIN_LIMIT = 99 * 1024
-L2_BYTES = 2048 * 1024
-FALLBACK_COPY_BW_GBS = 160.0         # provisional: used only until the first bandwidth probe lands
-FALLBACK_READ_BW_GBS = 165.0
+L2_BYTES = 1536 * 1024
+FALLBACK_COPY_BW_GBS = 183.8         # calib-20261216-232308 (WSL2); used until the first bandwidth probe lands
+FALLBACK_READ_BW_GBS = 187.0
 FALLBACK_SM_CLOCK_MHZ = 1740         # nominal boost, top of the laptop range 1057-1740: "% of nominal peak" reports
 MAX_SM_CLOCK_MHZ = 2100              # speed-of-light clock: nvidia-smi clocks.max.sm
 

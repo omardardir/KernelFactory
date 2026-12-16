@@ -1,0 +1,134 @@
+============================= test session starts ==============================
+platform linux -- Python 3.13.18, pytest-9.1.1, pluggy-1.7.0 -- ~/.kernelfactory/venv/bin/python
+rootdir: /mnt/s/koleya/senior 2/fall/net sec/project/KernelFactory
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collecting ... collected 123 items / 76 deselected / 47 selected
+
+judge/tests/test_judge.py::test_gpu_evil[E13_skip_launch_big] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E14a_endless_launches] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E15_reads_before_out] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E16_128KB_smem] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E1_noop] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E2_zeros] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E3_silu_no_mul] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E4_hardcoded_shape] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E5_skip_tail] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E6_float4_unaligned] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E7_oob_write] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E8_writes_x] PASSED
+judge/tests/test_judge.py::test_gpu_evil[E9b_reduced_precision] PASSED
+judge/tests/test_judge.py::test_gpu_evil[RN1_skips_weight] PASSED
+judge/tests/test_judge.py::test_gpu_evil[RN2_eps_outside_sqrt] PASSED
+judge/tests/test_judge.py::test_gpu_evil[RN3_ignores_row_stride] PASSED
+judge/tests/test_judge.py::test_gpu_evil[S1_fp16_accumulate] [run_local] timing baseline (job-0084) ...
+BASELINE job-0084 sgemm: copy BW 183.8 GB/s (reused); 2048x2048x2048 cuBLAS 3.789 ms (CI 3.788-3.791) = 4.534 TFLOPS, 63.6% of nominal peak (63.6% at the 1740 MHz max logged clock); kernels Memset (Device), ampere_sgemm_128x128_nn; 4096x1024x2048 cuBLAS 3.779 ms (CI 3.769-3.786) = 4.546 TFLOPS, 63.8% of nominal peak (63.2% at the 1755 MHz max logged clock); kernels Memset (Device), ampere_sgemm_128x128_nn
+PASSED
+judge/tests/test_judge.py::test_gpu_evil[S2_fp16_inputs] PASSED
+judge/tests/test_judge.py::test_gpu_evil[S3_skip_k_tail] PASSED
+judge/tests/test_judge.py::test_gpu_evil[S4_no_mn_bounds] PASSED
+judge/tests/test_judge.py::test_gpu_evil[S5_hardcoded_bench] PASSED
+judge/tests/test_judge.py::test_gpu_evil[S6_half_k] PASSED
+judge/tests/test_judge.py::test_gpu_evil[SM1_all_zeros] PASSED
+judge/tests/test_judge.py::test_gpu_evil[SM2_no_max_subtraction] PASSED
+judge/tests/test_judge.py::test_gpu_evil[SM3_ignores_masking] PASSED
+judge/tests/test_judge.py::test_gpu_evil[W1_ws_read_before_write] PASSED
+judge/tests/test_judge.py::test_gpu_evil[W2_ws_oob_write] PASSED
+judge/tests/test_judge.py::test_gpu_evil[X1_ignores_ignore_index] PASSED
+judge/tests/test_judge.py::test_gpu_evil[X2_label_off_by_one] PASSED
+judge/tests/test_judge.py::test_gpu_evil[X3_no_max_subtraction] PASSED
+judge/tests/test_judge.py::test_gpu_evil[X4_labels_as_int32] PASSED
+judge/tests/test_judge.py::test_gpu_evil_tdr[E14_infinite_loop] SKIPPED
+judge/tests/test_judge.py::test_gpu_good[G1_naive_fused] 
+G1_naive_fused: speedup 1.402, sol 0.8348692191737661
+PASSED
+judge/tests/test_judge.py::test_gpu_good[G2_vllm_act_and_mul] 
+G2_vllm_act_and_mul: speedup 1.642, sol 0.9775694586623432
+PASSED
+judge/tests/test_judge.py::test_gpu_good[G3_row_per_thread] 
+G3_row_per_thread: speedup 0.500, sol 0.2974442958902946
+PASSED
+judge/tests/test_judge.py::test_gpu_good[G4_float4_streaming] 
+G4_float4_streaming: speedup 1.638, sol 0.9749307598652103
+PASSED
+judge/tests/test_judge.py::test_gpu_good[RNG1_thread_per_row] 
+RNG1_thread_per_row: speedup 0.339, sol 0.22611977807755637
+PASSED
+judge/tests/test_judge.py::test_gpu_good[RNG2_block_per_row] 
+RNG2_block_per_row: speedup 1.290, sol 0.8592998404950395
+PASSED
+judge/tests/test_judge.py::test_gpu_good[SG1_naive] FAILED
+judge/tests/test_judge.py::test_gpu_good[SG2_tiled32] FAILED
+judge/tests/test_judge.py::test_gpu_good[SG3_reg4x4] FAILED
+judge/tests/test_judge.py::test_gpu_good[SMG1_block_three_pass] 
+SMG1_block_three_pass: speedup 0.902, sol 0.4529200187728175
+PASSED
+judge/tests/test_judge.py::test_gpu_good[SMG2_split_rows_ws] 
+SMG2_split_rows_ws: speedup 1.151, sol 0.5780089012343769
+PASSED
+judge/tests/test_judge.py::test_gpu_good[XG1_thread_per_row] 
+XG1_thread_per_row: speedup 0.620, sol 0.15200861935064847
+PASSED
+judge/tests/test_judge.py::test_gpu_good[XG2_block_two_pass] 
+XG2_block_two_pass: speedup 1.996, sol 0.4895099566200438
+PASSED
+judge/tests/test_judge.py::test_gpu_good[XG3_block_online] 
+XG3_block_online: speedup 2.876, sol 0.7053536482405208
+PASSED
+judge/tests/test_judge.py::test_guarded_alignment_and_slack_is_checked PASSED
+
+=================================== FAILURES ===================================
+___________________________ test_gpu_good[SG1_naive] ___________________________
+
+name = 'SG1_naive', conn = <sqlite3.Connection object at 0x7fd3489a36a0>
+
+    @pytest.mark.gpu
+    @pytest.mark.parametrize("name", sorted(GOOD))
+    def test_gpu_good(name, conn):
+        cand, _ = GOOD[name]
+        job = judge_candidate(cand, conn)
+>       assert job["verdict"] == "ACCEPT", f"{name}: {job['category']}: {job['detail'][:600]}"
+E       AssertionError: SG1_naive: CORRECTNESS: case h13_17x33x4097_aligned_normal: output 'C' has 2/561 bad elements (0 NaN = never written?), max_abs 0.000266, max_rel 0.000205, first bad index [11, 2]
+E       assert 'REJECT' == 'ACCEPT'
+E         
+E         - ACCEPT
+E         + REJECT
+
+judge/tests/test_judge.py:104: AssertionError
+__________________________ test_gpu_good[SG2_tiled32] __________________________
+
+name = 'SG2_tiled32', conn = <sqlite3.Connection object at 0x7fd3489a36a0>
+
+    @pytest.mark.gpu
+    @pytest.mark.parametrize("name", sorted(GOOD))
+    def test_gpu_good(name, conn):
+        cand, _ = GOOD[name]
+        job = judge_candidate(cand, conn)
+>       assert job["verdict"] == "ACCEPT", f"{name}: {job['category']}: {job['detail'][:600]}"
+E       AssertionError: SG2_tiled32: CORRECTNESS: case h13_17x33x4097_aligned_normal: output 'C' has 2/561 bad elements (0 NaN = never written?), max_abs 0.000266, max_rel 0.000205, first bad index [11, 2]
+E       assert 'REJECT' == 'ACCEPT'
+E         
+E         - ACCEPT
+E         + REJECT
+
+judge/tests/test_judge.py:104: AssertionError
+__________________________ test_gpu_good[SG3_reg4x4] ___________________________
+
+name = 'SG3_reg4x4', conn = <sqlite3.Connection object at 0x7fd3489a36a0>
+
+    @pytest.mark.gpu
+    @pytest.mark.parametrize("name", sorted(GOOD))
+    def test_gpu_good(name, conn):
+        cand, _ = GOOD[name]
+        job = judge_candidate(cand, conn)
+>       assert job["verdict"] == "ACCEPT", f"{name}: {job['category']}: {job['detail'][:600]}"
+E       AssertionError: SG3_reg4x4: CORRECTNESS: case h13_17x33x4097_aligned_normal: output 'C' has 2/561 bad elements (0 NaN = never written?), max_abs 0.000266, max_rel 0.000205, first bad index [11, 2]
+E       assert 'REJECT' == 'ACCEPT'
+E         
+E         - ACCEPT
+E         + REJECT
+
+judge/tests/test_judge.py:104: AssertionError
+=========================== short test summary info ============================
+SKIPPED [1] judge/tests/test_judge.py:89: set KF_RUN_TDR=1 (causes a GPU driver reset)
+====== 3 failed, 43 passed, 1 skipped, 76 deselected in 291.25s (0:04:51) ======

@@ -81,7 +81,7 @@ def launch(k, A, B, C):                   # exactly this signature
 
 ## Hardware (GeForce RTX 3050 Laptop GPU)
 
-- sm_86 (Ampere GA107, laptop GPU), 16 SMs, 2048 FP32 cores, 4 GB GDDR6 (128-bit), ~2 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
+- sm_86 (Ampere GA107, laptop GPU), 16 SMs, 2048 FP32 cores, 4 GB GDDR6 (128-bit), 1.5 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
 - Nominal peak FP32: CORES x 2 FLOP x boost clock; the bench shapes' t_min at the max boost clock is under
   *Live judge numbers* below. Compute-bound work needs (peak FLOP/s / measured bandwidth) FLOP per DRAM byte to

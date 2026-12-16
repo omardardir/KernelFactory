@@ -60,8 +60,8 @@ class SGEMM(Task):
     deterministic = True
     bound = "compute"
     baseline_label = "cuBLAS"
-    # cuBLAS sits at ~36% of peak; the REVIEW_PEAK rule fires above 85%, i.e. ~2.36x over cuBLAS.
-    max_plausible_speedup = 2.3
+    # cuBLAS sits at ~52% of the max-clock peak here (RTX 3050 Laptop); cap = 1.1 x baseline / t_min (GPU_SETUP.md).
+    max_plausible_speedup = 2.11
     launcher_constants = {}
 
     public_cases = [
