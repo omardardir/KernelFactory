@@ -81,8 +81,7 @@ def launch(k, logits, labels, loss):    # exactly this signature
 
 - sm_120 (Blackwell GB203), 70 SMs, 8960 FP32 cores, 16 GB GDDR7 (256-bit), 48 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
-
-- Speed of light: `(4NV + 12N)` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below) (read the logits once).
+- Speed of light: `(4NV + 12N)` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below; read the logits once).
 - Eager PyTorch baseline: `F.cross_entropy(logits, labels, reduction="none", ignore_index=-100)` (latency under *Live judge numbers* below).
 
 ## Verdicts

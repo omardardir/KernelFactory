@@ -86,8 +86,7 @@ def launch(k, x, out, ws):                # exactly this signature; ws is the la
 
 - sm_120 (Blackwell GB203), 70 SMs, 8960 FP32 cores, 16 GB GDDR7 (256-bit), 48 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
-
-- Speed of light: `8 * R * C` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below) (read `x` once, write `out` once).
+- Speed of light: `8 * R * C` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below; read `x` once, write `out` once).
 - Eager PyTorch baseline: `torch.softmax(x, dim=-1)` (latency under *Live judge numbers* below).
 
 ## Verdicts

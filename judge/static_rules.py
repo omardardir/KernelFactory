@@ -17,7 +17,9 @@ HELPER_CONSTS = {"NUM_SMS", "WARP"}
 LAUNCH_KWARGS = {"grid", "block", "args", "smem"}
 
 HALF_TOKENS = ["__half", "half2", "__float2half", "__half2float", "__nv_bfloat16", "nv_bfloat16",
-               "cuda_fp16", "cuda_bf16", "__hadd", "__hmul", "__hfma"]
+               "cuda_fp16", "cuda_bf16", "__hadd", "__hmul", "__hfma",
+               # RTX 5070 Ti has tensor cores: FP32 tasks stay on CUDA cores (low-precision PTX types and MMA ops)
+               ".f16", ".bf16", ".tf32", ".e4m3", ".e5m2", "mma.sync", "wgmma", "tcgen05"]
 
 _OPT_EXACT = {"--use_fast_math", "-use_fast_math", "--extra-device-vectorization",
               "-extra-device-vectorization", "-std=c++17", "--std=c++17"}
