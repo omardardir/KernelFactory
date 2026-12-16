@@ -79,7 +79,6 @@ def launch(k, x, w, out):                 # exactly this signature
 
 - sm_75 (Turing TU116), 24 SMs, 1536 FP32 cores, 6 GB GDDR6 (192-bit), 1.5 MB L2, 64 KB shared memory per SM, 64K registers per SM, no tensor cores.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
-
 - Speed of light: `4 * (2RH + H)` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below).
 - Baseline: `F.rms_norm(x, (H,), w, 1e-6)` (latency under *Live judge numbers* below).
 

@@ -83,10 +83,9 @@ def launch(k, A, B, C):                   # exactly this signature
 
 - sm_75 (Turing TU116), 24 SMs, 1536 FP32 cores, 6 GB GDDR6 (192-bit), 1.5 MB L2, 64 KB shared memory per SM, 64K registers per SM, no tensor cores.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
-
 - Nominal peak FP32: CORES x 2 FLOP x boost clock; the bench shapes' t_min at the max boost clock is under
-  *Live judge numbers* below. Compute-bound work needs peak FLOP/s divided by the measured bandwidth FLOP per
-  DRAM byte: data reuse in shared memory and registers decides everything.
+  *Live judge numbers* below. Compute-bound work needs (peak FLOP/s / measured bandwidth) FLOP per DRAM byte to
+  stay off the memory roof: data reuse in shared memory and registers decides everything.
 - Baseline: **cuBLAS** via `torch.matmul(A, B, out=C)` (latency under *Live judge numbers* below).
 - The speedup is reported **vs cuBLAS** (1.0x = cuBLAS speed), plus TFLOPS and % of nominal peak.
 - Speed-of-light rule: `t_min = 2MNK / (1536 x 2 x f)`, where `f` is the **2160 MHz max boost clock** (or a
