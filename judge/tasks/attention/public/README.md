@@ -82,7 +82,7 @@ def launch(k, Q, K, V, O, ws):            # exactly this signature; ws is the la
 - Allowed: arithmetic, `if`, `for ... in range(...)`, local assignment, tuples/lists,
   `k.<kernel>(grid=, block=, args=, smem=)`, tensor metadata (`shape`, `stride()`, `numel()`,
   `storage_offset()`, `data_ptr()`, `dim()`, `is_contiguous()`, `size()`), helpers `cdiv`, `next_pow2`,
-  `i64`, `f32`, `f64`, `NUM_SMS` (=14), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
+  `i64`, `f32`, `f64`, `NUM_SMS` (=24), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
 - Tensors may only be used for metadata or passed inside a kernel's `args=[...]` list (a literal list).
 - Forbidden: imports, `torch`, globals, lambdas, classes, `while`, `try`, `with`, default arguments,
   attribute/subscript assignment, anything starting with `_`, returning a value.
@@ -98,18 +98,18 @@ Shapes are written `(B, H, Nq, Nk, d)`.
 - Hidden cases: sequence lengths that are not multiples of any tile, including 1 and 17; `Nq < Nk` and `Nq > Nk`;
   head dims 16, 32, 80, 100 and 128; many short heads and one 4096-long head; misaligned pointers, padded row
   strides and the `[B, N, H, d]` memory order; uniform, Laplace and log-normal inputs; large scores.
-- **Timed (bench) shape: `(4, 8, 2048, 2048, 64)`**, contiguous and aligned.
+- **Timed (bench) shape: `(4, 16, 2048, 2048, 64)`**, contiguous and aligned.
 
-## Hardware (GeForce MX450, measured)
+## Hardware (GeForce GTX 1660 Ti laptop GPU, measured)
 
-- sm_75 (Turing), 14 SMs, 896 FP32 cores, no tensor cores, 2 GB GDDR5, ~1 MB L2, 64 KB shared memory per SM,
-  64K registers per SM.
-- Measured device-to-device copy bandwidth: **~47.9 GB/s** (re-measured by the judge; see `get_task`).
+- sm_75 (Turing TU116, laptop GPU), 24 SMs, 1536 FP32 cores, no tensor cores, 6 GB GDDR6 (192-bit), 1.5 MB L2,
+  64 KB shared memory per SM, 64K registers per SM.
+- Measured device-to-device copy bandwidth: **~253 GB/s** (re-measured by the judge; see `get_task`).
 - Speed of light: compute-bound. Only the unmasked (query, key) pairs count, so skipping fully masked work is
   legitimate: `FLOPs = 4 * B * H * d * pairs`, with `pairs = Nq * (Nq + 1) / 2` when `Nq == Nk`. At the bench shape
-  that is **17.2 GFLOP, t_min ≈ 5.2 ms** at the 1845 MHz max boost clock (3.31 TFLOPS). Under sustained load the
-  card is power-capped and runs nearer 1250 MHz. The exponentials run on the special-function units, outside
-  this count.
+  that is **34.4 GFLOP, t_min ≈ 5.33 ms** at the 2100 MHz max boost clock (6.45 TFLOPS). Under sustained load the
+  card is power-limited (80 W) and runs nearer 1740-1890 MHz. The exponentials run on the special-function units,
+  outside this count.
 - Baseline: `F.scaled_dot_product_attention(Q, K, V, is_causal=True)`, which runs PyTorch's memory-efficient
   (CUTLASS) attention kernel in FP32.
 

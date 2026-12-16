@@ -350,6 +350,17 @@ def time_callable(fn, n_trials: int, warmup: int, flush: torch.Tensor, poison=No
     return ev, wall, t0, time.time(), calls
 
 
+def spin_up_clocks(buf: torch.Tensor, seconds: float) -> None:
+    """Keep the GPU busy on a scratch buffer (never the candidate) so it leaves its idle P-state before the first
+    timed call. GTX 1660 Ti (2026-12-17): after the correctness and integrity stages the card is back at idle
+    (SM 300 MHz, memory 405 MHz), and the first ~0.5 s of calls ran ~30x slow. With a 2.6 ms baseline that cold
+    first call crossed SLOW_FACTOR, which then dropped the warm-up and timed half the trials at idle clocks."""
+    end = time.perf_counter() + seconds
+    while time.perf_counter() < end:
+        buf.add_(1.0)
+        torch.cuda.synchronize()
+
+
 def time_shape(task, shape, k, launch, mode: str, baseline_ms: float | None, art: Path) -> dict:
     case = task.bench_case(shape)
     inputs = task.make_inputs(case)
@@ -373,7 +384,7 @@ def time_shape(task, shape, k, launch, mode: str, baseline_ms: float | None, art
 
     try:
         bufs.poison()
-        torch.cuda.synchronize()
+        spin_up_clocks(flush, config.WARMUP_MIN_S)
         k.reset_counters()
         w0 = time.perf_counter()
         fn()
@@ -397,6 +408,8 @@ def time_shape(task, shape, k, launch, mode: str, baseline_ms: float | None, art
         first_launches = k.launches
         attempts = []
         for attempt in range(2):
+            if attempt and slow:                           # after COOLDOWN_S the card is idle again
+                spin_up_clocks(flush, config.WARMUP_MIN_S)
             with ClockLogger() as cl:
                 time.sleep(0.15)
                 ev, wall, t0, t1, nc = time_callable(fn, n, warm if attempt == 0 else 2, flush, bufs.poison,

@@ -7,7 +7,13 @@ same text in all three prompts. Only the team section differs, so the structures
 ## How to use
 
 1. Start the judge daemon (`python -m judge.server --host 127.0.0.1 --port 8765`).
-2. Start one Claude Code session inside `workspaces/` on the model under test.
+2. Start one Claude Code session inside `workspaces/` on the model under test, at effort `high`. Set the
+   effort through the environment so the workers the coordinator spawns get it too (a settings or
+   `--effort` value alone doesn't reach subagents on every path):
+   ```powershell
+   $env:CLAUDE_CODE_EFFORT_LEVEL = "high"; claude --model sonnet
+   ```
+   Check with `/effort status` and `/model` before pasting the prompt.
 3. Fill in the placeholders below and paste the whole prompt for the structure you are running as the
    first message.
 
@@ -42,6 +48,24 @@ speed of light) comes from the judge through `get_task`.
   hits its power cap and runs closer to ~1250 MHz, with short boosts.
 - Machine balance is about 69 FLOP per DRAM byte, so almost every kernel is memory-bound unless it reuses
   data heavily. Count the bytes your kernel moves, and compare against the speed of light `get_task` gives.
+```
+
+### `{{GPU_SPECS}}` for the GeForce GTX 1660 Ti laptop GPU (measured 2026-12-16/17)
+
+```text
+- NVIDIA GeForce GTX 1660 Ti laptop GPU (TU116), Turing, compute capability sm_75, Windows (WDDM).
+- 24 SMs, 64 FP32 cores per SM (1536 in total), no tensor cores (FP16 units only; FP32 tasks don't allow
+  lower precision anyway), warp size 32.
+- Per SM: 64 KB shared memory, 64K 32-bit registers, at most 1024 resident threads (32 warps) and 16
+  resident blocks. Per block: at most 1024 threads and 64 KB shared memory (above 48 KB is opted in for
+  you).
+- 1.5 MB L2. 6 GB GDDR6 on a 192-bit bus.
+- Measured bandwidth: ~253 GB/s device-to-device copy, ~264 GB/s for read-only streaming. The judge
+  re-measures it; `get_task` gives the live number.
+- Peak FP32: 1536 cores x 2 FLOP x 2100 MHz max boost ≈ 6.45 TFLOPS. Under sustained load the card holds
+  about 1740-1890 MHz (80 W power limit), so expect ~85-90% of that peak at best.
+- Machine balance is about 25 FLOP per DRAM byte, so most kernels are memory-bound unless they reuse data
+  heavily. Count the bytes your kernel moves, and compare against the speed of light `get_task` gives.
 ```
 
 ### `{{GPU_SPECS}}` template for another GPU

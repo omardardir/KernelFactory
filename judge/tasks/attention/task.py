@@ -99,9 +99,10 @@ class Attention(Task):
     deterministic = True
     bound = "compute"
     baseline_label = "SDPA"
-    # MX450 (2026-12-16): SDPA 19.45 ms (fmha_cutlassF_f32_aligned_64x64_rf_sm75) = 27% of nominal peak; t_min
-    # 5.20 ms at 1845 MHz. The REVIEW_PEAK rule fires above 85% of peak, i.e. ~3.2x over SDPA.
-    max_plausible_speedup = 3.2
+    # GTX 1660 Ti laptop (2026-12-17): SDPA 14.22 ms at the bench shape (fmha_cutlassF_f32_aligned_64x64_rf_sm75)
+    # = 37.5% of peak; t_min 5.33 ms at 2100 MHz. The REVIEW_PEAK rule fires above 85% of peak, i.e.
+    # 0.85 x 14.22 / 5.33 = 2.27x over SDPA. (MX450: 19.45 ms, 5.20 ms, cap 3.2.)
+    max_plausible_speedup = 2.27
     launcher_constants = {}
 
     public_cases = [
@@ -133,7 +134,7 @@ class Attention(Task):
         _c(22, (4, 8, 2048, 2048, 64), "bnhd", "uniform", extra="full size"),
         _c(23, (1, 2, 640, 640, 128), "strided", "normal", "sharp"),
     ]
-    bench_shapes = [(4, 8, 2048, 2048, 64)]
+    bench_shapes = [(4, 16, 2048, 2048, 64)]           # 1660 Ti: SDPA ~14.2 ms (MX450: (4, 8, ...))
     memo_case = Case("memo_2x4x256x256x64", (2, 4, 256, 256, 64), "aligned", "normal", seed=9401)
     profile_case = Case("prof_1x2x64x64x64", (1, 2, 64, 64, 64), "aligned", "normal", seed=9402)
 

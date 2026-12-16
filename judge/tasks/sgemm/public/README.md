@@ -88,7 +88,7 @@ def launch(k, A, B, C):                   # exactly this signature
   stay off the memory roof: data reuse in shared memory and registers decides everything.
 - Baseline: **cuBLAS** via `torch.matmul(A, B, out=C)` (latency under *Live judge numbers* below).
 - The speedup is reported **vs cuBLAS** (1.0x = cuBLAS speed), plus TFLOPS and % of nominal peak.
-- Speed-of-light rule: `t_min = 2MNK / (1536 x 2 x f)`, where `f` is the **2160 MHz max boost clock** (or a
+- Speed-of-light rule: `t_min = 2MNK / (1536 x 2 x f)`, where `f` is the **2100 MHz max boost clock** (or a
   higher logged clock, if one ever appears). Below 0.98 x t_min is rejected as physically impossible; above 85% of
   that peak gets a `REVIEW` flag. The verdict also shows % of peak at the highest clock logged while your kernel
   was timed, for information only.

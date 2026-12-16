@@ -27,10 +27,10 @@ MAX_THREADS_PER_BLOCK = 1024
 SMEM_DEFAULT_LIMIT = 48 * 1024
 SMEM_OPTIN_LIMIT = 64 * 1024
 L2_BYTES = 1536 * 1024
-FALLBACK_COPY_BW_GBS = 250.0         # used only until the daemon's first bandwidth probe lands
-FALLBACK_READ_BW_GBS = 265.0
-FALLBACK_SM_CLOCK_MHZ = 1590           # nominal boost, laptop (Max-Q: 1335) (datasheet): used for "% of nominal peak" reports
-MAX_SM_CLOCK_MHZ = 2160               # speed-of-light clock: set to nvidia-smi clocks.max.sm (hwprobe checks)
+FALLBACK_COPY_BW_GBS = 252.8         # measured (calibration 2026-12-17); used only until the daemon's first probe lands
+FALLBACK_READ_BW_GBS = 264.0         # measured read-only streaming
+FALLBACK_SM_CLOCK_MHZ = 2100           # = nvidia-smi clocks.max.sm (as the MX450 used its max boost): "% of nominal peak" reports
+MAX_SM_CLOCK_MHZ = 2100               # speed-of-light clock = nvidia-smi clocks.max.sm (measured; hwprobe checks)
 
 # --- candidate limits ---
 MAX_SOURCE_BYTES = 100 * 1024
