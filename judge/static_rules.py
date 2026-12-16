@@ -66,6 +66,24 @@ def _persistent_state(code: str) -> list[str]:
     return errs
 
 
+# Inline PTX that would run an FP32 task at lower precision: tensor-core MMA (TF32 on sm_80+ keeps 10 mantissa
+# bits) and TF32/FP16/BF16/FP8 conversions. Small-integer exactness tests can't catch TF32 (small integers are exact
+# in it), so this is a static rule. Only string literals in a source that uses `asm` are scanned.
+_LOWP_PTX = re.compile(r"mma|tf32|f16|e4m3|e5m2|e2m1", re.I)
+_STR_LIT = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+
+
+def _lowp_inline_ptx(code: str) -> list[str]:
+    if not re.search(r"\b(asm|__asm__|__asm)\b", code):
+        return []
+    for s in _STR_LIT.findall(code):
+        m = _LOWP_PTX.search(s)
+        if m:
+            return [f"FP32 task: inline PTX with tensor-core or reduced-precision instructions ('{m.group()}') "
+                    "is not allowed"]
+    return []
+
+
 def check_cuda_source(src: str, kernel_names: list[str], fp32_task: bool = True) -> list[str]:
     errs = []
     if not isinstance(src, str) or not src.strip():
@@ -85,6 +103,7 @@ def check_cuda_source(src: str, kernel_names: list[str], fp32_task: bool = True)
             if tok in code:
                 errs.append(f"FP32 task: half/bf16 token '{tok}' is not allowed")
                 break
+        errs += _lowp_inline_ptx(code)
     if not kernel_names:
         errs.append("kernel_names is empty")
     for n in kernel_names:

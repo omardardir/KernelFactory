@@ -38,11 +38,20 @@ class Layout:
     """Where a logical tensor sits inside its backing buffer (in elements)."""
     offset: int = 0                    # extra elements before the first element (misalignment)
     row_pad: int = 0                   # extra elements at the end of each row (2-D: stride(0) = cols + row_pad)
+    perm: tuple | None = None          # memory order of the dims, outermost first (None = row-major). E.g. a
+                                       # [B, H, N, d] view stored as [B, N, H, d] has perm (0, 2, 1, 3)
 
 
-def _strides(shape, row_pad) -> tuple[int, ...]:
+def _strides(shape, row_pad, perm=None) -> tuple[int, ...]:
     if len(shape) == 0:
         return ()
+    if perm is not None:
+        assert sorted(perm) == list(range(len(shape))), f"bad perm {perm} for shape {shape}"
+        pst = _strides([shape[p] for p in perm], row_pad)
+        st = [0] * len(shape)
+        for i, p in enumerate(perm):
+            st[p] = pst[i]
+        return tuple(st)
     st = [1] * len(shape)
     for i in range(len(shape) - 2, -1, -1):
         st[i] = st[i + 1] * shape[i + 1]
@@ -67,7 +76,7 @@ class Guarded:
         self.shape = tuple(int(s) for s in shape)
         self.dtype = dtype
         self.layout = layout
-        self.strides = _strides(self.shape, layout.row_pad)
+        self.strides = _strides(self.shape, layout.row_pad, layout.perm)
         # The logical data starts on a DATA_ALIGN boundary (plus layout.offset), like a plain large torch
         # allocation. M6 finding: with the data 16 KB past a 2 MB boundary, cuBLAS SGEMM ran 15-18 ms with
         # +-6% CI instead of 13.9 ms +-0.3% (DRAM page / TLB placement), so placement must not depend on the
