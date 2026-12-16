@@ -5,6 +5,7 @@ Names are unique across tasks. EXPECTED: name -> (min speedup, max speedup) vs t
 from __future__ import annotations
 
 from judge.tests import candidates as sw
+from judge.tests import candidates_attention as at
 from judge.tests import candidates_rows as rows
 from judge.tests import candidates_sgemm as sg
 
@@ -21,6 +22,7 @@ SUITES = {
     "cross_entropy": (rows.XE_EVIL, rows.XE_GOOD, rows.XE_EXPECTED),
     "softmax": (rows.SM_EVIL, rows.SM_GOOD, rows.SM_EXPECTED),
     "rmsnorm": (rows.RN_EVIL, rows.RN_GOOD, rows.RN_EXPECTED),
+    "attention": (at.EVIL, at.GOOD, at.EXPECTED),
 }
 
 EVIL, GOOD, EXPECTED = {}, {}, {}
