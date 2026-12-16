@@ -16,6 +16,8 @@ HOST = "127.0.0.1"
 PORT = 8765
 
 # --- hardware (MX450, probed 2026-12-07) ---
+# On a new card: run `python -m judge.hwprobe` and calibrate before any agent run (see GPU_SETUP.md).
+GPU_NAME = "NVIDIA GeForce MX450"
 GPU_ARCH = "sm_75"
 NUM_SMS = 14
 WARP = 32
@@ -23,6 +25,7 @@ CORES = 896
 MAX_THREADS_PER_BLOCK = 1024
 SMEM_DEFAULT_LIMIT = 48 * 1024
 SMEM_OPTIN_LIMIT = 64 * 1024
+L2_BYTES = 1024 * 1024
 FALLBACK_COPY_BW_GBS = 47.9          # used until the first bandwidth probe lands (M5: 47.89 GB/s, CV 0.13%)
 # Read-only traffic is faster than any read+write mix on this GDDR5 bus (no read/write turnarounds): a float4
 # streaming reduction reads at 51.3 GB/s (M7, 2026-12-15). Tasks whose traffic is almost all reads
@@ -61,6 +64,9 @@ COOLDOWN_S = 10.0
 BAD_THROTTLE_BITS = 0x8 | 0x20 | 0x40 | 0x80   # HW slowdown, SW thermal, HW thermal, HW power brake
 
 # --- plausibility (§5 stage 8) ---
+# The positive controls' expected speedup ranges (tests/suites.py) were measured on the MX450. On any other
+# card the GPU self-test still checks verdicts, flags and the speed limit, but only reports the speedups.
+SPEEDUP_RANGES_CALIBRATED = True
 # Confirmed by M5 calibration calib-20261207-094210 (10 rounds; see data/calibration/): the fastest positive
 # control (vLLM-style, block per row) peaks at 0.998 of t_min in full mode, quick mode at 0.994, so
 # REVIEW (> 1.0 x the speed limit) never fires on honest kernels and REJECT (> 1.11) has an 11% margin.

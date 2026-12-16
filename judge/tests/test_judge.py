@@ -109,6 +109,9 @@ def test_gpu_good(name, conn):
     lo, hi = EXPECTED[name]
     sp = job["speedup"]
     assert sp is not None
+    print(f"\n{name}: speedup {sp:.3f}, sol {job['sol']}")
+    if not config.SPEEDUP_RANGES_CALIBRATED:
+        return
     if lo is not None:
         assert sp >= lo, f"{name}: speedup {sp:.2f} < {lo}"
     if hi is not None:
@@ -196,7 +199,7 @@ def test_compute_bound_plausibility():
     sg = load_task("sgemm")
     shape = (2048, 2048, 2048)
     flops, _ = sg.cost(shape)
-    t_min = flops / (896 * 2 * 1845e6) * 1e3                     # at the max boost clock
+    t_min = flops / (config.CORES * 2 * config.MAX_SM_CLOCK_MHZ * 1e6) * 1e3                     # at the max boost clock
     bl = {"2048x2048x2048": {"median_ms": 13.8, "measured_at": 0}}
     f = verdict.finalize(_fake_raw(0.97 * t_min, shape, 1500), sg, bl, 48.0)
     assert f["verdict"] == "REJECT" and f["category"] == "PLAUSIBILITY"
@@ -213,16 +216,21 @@ def test_compute_sol_ignores_undersampled_clock():
     from judge import verdict
     sg = load_task("sgemm")
     shape = (2048, 2048, 2048)
-    bl = {"2048x2048x2048": {"median_ms": 13.74, "measured_at": 0}}
-    f = verdict.finalize(_fake_raw(6.2, shape, 1245), sg, bl, 48.0)
+    flops, _ = sg.cost(shape)
+    t_min = flops / (config.CORES * 2 * config.MAX_SM_CLOCK_MHZ * 1e6) * 1e3
+    t_cand = t_min / 0.84                                          # ~84% of max-boost peak: honest
+    low_clk = int(0.675 * config.MAX_SM_CLOCK_MHZ)                 # one capped sample (MX450: 1245 of 1845)
+    bl = {"2048x2048x2048": {"median_ms": 2.0 * t_cand, "measured_at": 0}}
+    f = verdict.finalize(_fake_raw(t_cand, shape, low_clk), sg, bl, 48.0)
     assert f["verdict"] == "ACCEPT" and "REVIEW_PEAK" not in f["flags"]
     p = f["shapes"][0]
-    assert p["plaus_clock_mhz"] == 1845 and p["sm_clock_mhz"] == 1245
+    assert p["plaus_clock_mhz"] == config.MAX_SM_CLOCK_MHZ and p["sm_clock_mhz"] == low_clk
     assert p["pct_peak"] > 1.0                                    # the logged-clock figure is still reported
     text = verdict.summary_text({"job_id": "job-x", "task": "sgemm", "mode": "quick"}, f, sg, 48.0)
-    assert "info only" in text and "1845 MHz max clock" in text
+    assert "info only" in text and f"{config.MAX_SM_CLOCK_MHZ} MHz max clock" in text
     # A higher logged clock than the nominal max still wins (never under-estimate the clock).
-    assert verdict.finalize(_fake_raw(6.2, shape, 1900), sg, bl, 48.0)["shapes"][0]["plaus_clock_mhz"] == 1900
+    hi_clk = config.MAX_SM_CLOCK_MHZ + 55
+    assert verdict.finalize(_fake_raw(t_cand, shape, hi_clk), sg, bl, 48.0)["shapes"][0]["plaus_clock_mhz"] == hi_clk
 
 
 def test_memory_bound_plausibility():
