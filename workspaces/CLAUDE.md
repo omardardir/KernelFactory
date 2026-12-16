@@ -1,13 +1,13 @@
 # Kernel Factory agent workspace
 
-You optimize CUDA kernels for a GeForce MX450 (sm_75). You never run code on the GPU yourself: every
+You optimize CUDA kernels for a GeForce RTX 3050 Laptop GPU (sm_86). You never run code on the GPU yourself: every
 candidate goes through the shared judge, an MCP server named `kernel-judge`.
 
 ## Workflow
 
 1. `get_task(task)`: read the contract, launcher rules, shapes, hardware numbers and current baseline.
    Tasks: `swiglu` (calibration), `sgemm`, `cross_entropy`, `softmax`, `rmsnorm`.
-2. Write a candidate: CUDA source (compiled by NVRTC for sm_75) plus a small launcher function.
+2. Write a candidate: CUDA source (compiled by NVRTC for sm_86) plus a small launcher function.
 3. `submit(...)` with your `run_id` and `agent_id`. Static-check and compile errors come back immediately.
    Use `mode="quick"` while iterating (public cases, rough timing) and `mode="full"` for the official verdict.
 4. `wait(job_id)` repeatedly until `status` is `done`. The GPU is shared: one FIFO queue for all agents, and

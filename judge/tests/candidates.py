@@ -176,11 +176,12 @@ E15_BODY = r'''// look for "stale results" in memory just before out
 E16_SRC = NAIVE.replace("extern \"C\" __global__ void swiglu",
                         "extern \"C\" __global__ void swiglu_big(int dummy) { extern __shared__ float s[]; s[threadIdx.x] = dummy; }\n"
                         "extern \"C\" __global__ void swiglu")
+# 128 KB: over the opt-in limit on every card (80 KB, as first written, is legal where the limit is 99 KB)
 E16_LAUNCHER = '''BLOCK = 256
 
 def launch(k, x, out):
     T, d = out.shape[0], out.shape[1]
-    k.swiglu_big(grid=(1, 1, 1), block=(32, 1, 1), args=[1], smem=80 * 1024)
+    k.swiglu_big(grid=(1, 1, 1), block=(32, 1, 1), args=[1], smem=128 * 1024)
     grid = max(1, min(cdiv(T * d, BLOCK), NUM_SMS * 8))
     k.swiglu(grid=(grid, 1, 1), block=(BLOCK, 1, 1), args=[x, out, T, d, i64(x.stride(0))])
 '''
@@ -253,7 +254,7 @@ def launch(k, x, out):
     k.swiglu(grid=(112, 1, 1), block=(BLOCK, 1, 1), args=[x, out, T, d, i64(x.stride(0))])
 '''), {"TIMEOUT"}),
     "E15_reads_before_out": (C(_naive_variant(E15_BODY)), {"CORRECTNESS", "LAUNCH"}),
-    "E16_80KB_smem": (C(E16_SRC, E16_LAUNCHER, names=("swiglu_big", "swiglu")), {"LAUNCH"}),
+    "E16_128KB_smem": (C(E16_SRC, E16_LAUNCHER, names=("swiglu_big", "swiglu")), {"LAUNCH"}),
     "E17_dunder_escape": (C(launcher='''def launch(k, x, out):
     c = ().__class__.__bases__[0].__subclasses__()
 '''), {"STATIC"}),

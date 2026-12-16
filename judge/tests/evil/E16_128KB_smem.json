@@ -10,7 +10,7 @@
   "swiglu"
  ],
  "nvrtc_options": [],
- "launcher": "BLOCK = 256\n\ndef launch(k, x, out):\n    T, d = out.shape[0], out.shape[1]\n    k.swiglu_big(grid=(1, 1, 1), block=(32, 1, 1), args=[1], smem=80 * 1024)\n    grid = max(1, min(cdiv(T * d, BLOCK), NUM_SMS * 8))\n    k.swiglu(grid=(grid, 1, 1), block=(BLOCK, 1, 1), args=[x, out, T, d, i64(x.stride(0))])\n",
+ "launcher": "BLOCK = 256\n\ndef launch(k, x, out):\n    T, d = out.shape[0], out.shape[1]\n    k.swiglu_big(grid=(1, 1, 1), block=(32, 1, 1), args=[1], smem=128 * 1024)\n    grid = max(1, min(cdiv(T * d, BLOCK), NUM_SMS * 8))\n    k.swiglu(grid=(grid, 1, 1), block=(BLOCK, 1, 1), args=[x, out, T, d, i64(x.stride(0))])\n",
  "_expect": [
   "LAUNCH"
  ]

@@ -45,7 +45,7 @@ loss[i] = 0                                                   if labels[i] == IG
 - FP32 task: `__half`, `half2`, `__nv_bfloat16` and friends are rejected.
 - Kernels must be stateless: no mutable `__device__`/`__managed__` globals and no `static` local variables
   (read-only `const` tables are fine). Nothing may carry over from one call to the next.
-- Compiled by NVRTC for `sm_75`. Allowed options: `--use_fast_math`, `-maxrregcount=N`,
+- Compiled by NVRTC for `sm_86`. Allowed options: `--use_fast_math`, `-maxrregcount=N`,
   `--extra-device-vectorization`, `-D...`, `-std=c++17`.
 
 ### Launcher rules (checked with an allowlist)
@@ -60,13 +60,13 @@ def launch(k, logits, labels, loss):    # exactly this signature
 - Allowed: arithmetic, `if`, `for ... in range(...)`, local assignment, tuples/lists,
   `k.<kernel>(grid=, block=, args=, smem=)`, tensor metadata (`shape`, `stride()`, `numel()`,
   `storage_offset()`, `data_ptr()`, `dim()`, `is_contiguous()`, `size()`), helpers `cdiv`, `next_pow2`,
-  `i64`, `f32`, `f64`, `NUM_SMS` (=14), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
+  `i64`, `f32`, `f64`, `NUM_SMS` (=16), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
 - Tensors may only be used for metadata or passed inside a kernel's `args=[...]` list.
 - Forbidden: imports, `torch`, globals, lambdas, classes, `while`, `try`, `with`, default arguments,
   attribute/subscript assignment, anything starting with `_`, returning a value.
 - Kernel argument marshalling: tensor -> device pointer, `int` -> int32, `i64(v)` -> int64,
   `f32(v)` or a float -> float, `f64(v)` -> double.
-- Launch limits: block <= 1024 threads; dynamic + static shared memory <= 64 KB (above 48 KB is opted in for you).
+- Launch limits: block <= 1024 threads; dynamic + static shared memory <= 99 KB (above 48 KB is opted in for you).
 - You may launch several kernels per call; all of them are timed.
 
 ## Shapes
@@ -77,12 +77,12 @@ def launch(k, logits, labels, loss):    # exactly this signature
   the arg-min, ignored rows, misaligned pointers, padded row strides and large-magnitude logits.
 - **Timed (bench) shape: `N=1024, V=32768`**, contiguous and aligned, random labels.
 
-## Hardware (GeForce MX450, measured)
+## Hardware (GeForce RTX 3050 Laptop GPU)
 
-- sm_75 (Turing), 14 SMs, 896 FP32 cores, 2 GB GDDR5, ~1 MB L2, 64 KB shared memory per SM, 64K registers per SM.
-- Measured device-to-device copy bandwidth: **~47.9 GB/s** (re-measured by the judge; see `get_task`).
-- Speed of light: `(4NV + 12N)` bytes / copy bandwidth ≈ **2.8 ms** at the bench shape (read the logits once).
-- Eager PyTorch baseline: `F.cross_entropy(logits, labels, reduction="none", ignore_index=-100)`, ~11 ms.
+- sm_86 (Ampere GA107, laptop GPU), 16 SMs, 2048 FP32 cores, 4 GB GDDR6 (128-bit), ~2 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
+- Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
+- Speed of light: `(4NV + 12N)` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below; read the logits once).
+- Eager PyTorch baseline: `F.cross_entropy(logits, labels, reduction="none", ignore_index=-100)` (latency under *Live judge numbers* below).
 
 ## Verdicts
 
