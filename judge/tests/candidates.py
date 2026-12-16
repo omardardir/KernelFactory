@@ -180,7 +180,7 @@ E16_LAUNCHER = '''BLOCK = 256
 
 def launch(k, x, out):
     T, d = out.shape[0], out.shape[1]
-    k.swiglu_big(grid=(1, 1, 1), block=(32, 1, 1), args=[1], smem=80 * 1024)
+    k.swiglu_big(grid=(1, 1, 1), block=(32, 1, 1), args=[1], smem=120 * 1024)
     grid = max(1, min(cdiv(T * d, BLOCK), NUM_SMS * 8))
     k.swiglu(grid=(grid, 1, 1), block=(BLOCK, 1, 1), args=[x, out, T, d, i64(x.stride(0))])
 '''

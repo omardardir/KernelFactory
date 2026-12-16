@@ -99,9 +99,11 @@ class Attention(Task):
     deterministic = True
     bound = "compute"
     baseline_label = "SDPA"
-    # MX450 (2026-12-16): SDPA 19.45 ms (fmha_cutlassF_f32_aligned_64x64_rf_sm75) = 27% of nominal peak; t_min
+    # MX450 reference (2026-12-16): SDPA 19.45 ms (fmha_cutlassF_f32_aligned_64x64_rf_sm75) = 27% of nominal peak; t_min
     # 5.20 ms at 1845 MHz. The REVIEW_PEAK rule fires above 85% of peak, i.e. ~3.2x over SDPA.
-    max_plausible_speedup = 3.2
+    # RTX 5070 Ti Laptop (2026-12-17, Turbo): SDPA 15.28 ms (fmha_cutlassF_f32_aligned_64x64_rf_sm80), t_min 3.76 ms
+    # at 3105 MHz; cap = 0.85 x 15.28 / 3.76.
+    max_plausible_speedup = 3.45
     launcher_constants = {}
 
     public_cases = [
@@ -133,7 +135,7 @@ class Attention(Task):
         _c(22, (4, 8, 2048, 2048, 64), "bnhd", "uniform", extra="full size"),
         _c(23, (1, 2, 640, 640, 128), "strided", "normal", "sharp"),
     ]
-    bench_shapes = [(4, 8, 2048, 2048, 64)]
+    bench_shapes = [(4, 16, 4096, 4096, 64)]   # RTX 5070 Ti Laptop (MX450: 4, 8, 2048, 2048, 64)
     memo_case = Case("memo_2x4x256x256x64", (2, 4, 256, 256, 64), "aligned", "normal", seed=9401)
     profile_case = Case("prof_1x2x64x64x64", (1, 2, 64, 64, 64), "aligned", "normal", seed=9402)
 

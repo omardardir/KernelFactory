@@ -57,7 +57,7 @@ This is exactly `torch.nn.functional.scaled_dot_product_attention(Q, K, V, is_ca
   tensor-core MMA or TF32/FP16/BF16/FP8 instructions.
 - Kernels must be stateless: no mutable `__device__`/`__managed__` globals and no `static` local variables
   (read-only `const` tables are fine). Nothing may carry over from one call to the next.
-- Compiled by NVRTC for `sm_75`. Allowed options: `--use_fast_math`, `-maxrregcount=N`,
+- Compiled by NVRTC for `sm_120`. Allowed options: `--use_fast_math`, `-maxrregcount=N`,
   `--extra-device-vectorization`, `-D...`, `-std=c++17`.
 
 ### Launcher rules (checked with an allowlist)
@@ -82,13 +82,13 @@ def launch(k, Q, K, V, O, ws):            # exactly this signature; ws is the la
 - Allowed: arithmetic, `if`, `for ... in range(...)`, local assignment, tuples/lists,
   `k.<kernel>(grid=, block=, args=, smem=)`, tensor metadata (`shape`, `stride()`, `numel()`,
   `storage_offset()`, `data_ptr()`, `dim()`, `is_contiguous()`, `size()`), helpers `cdiv`, `next_pow2`,
-  `i64`, `f32`, `f64`, `NUM_SMS` (=14), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
+  `i64`, `f32`, `f64`, `NUM_SMS` (=46), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
 - Tensors may only be used for metadata or passed inside a kernel's `args=[...]` list (a literal list).
 - Forbidden: imports, `torch`, globals, lambdas, classes, `while`, `try`, `with`, default arguments,
   attribute/subscript assignment, anything starting with `_`, returning a value.
 - Kernel argument marshalling: tensor -> device pointer, `int` -> int32, `i64(v)` -> int64,
   `f32(v)` or a float -> float, `f64(v)` -> double.
-- Launch limits: block <= 1024 threads; dynamic + static shared memory <= 64 KB (above 48 KB is opted in for you).
+- Launch limits: block <= 1024 threads; dynamic + static shared memory <= 99 KB (above 48 KB is opted in for you).
 
 ## Shapes
 
@@ -98,18 +98,17 @@ Shapes are written `(B, H, Nq, Nk, d)`.
 - Hidden cases: sequence lengths that are not multiples of any tile, including 1 and 17; `Nq < Nk` and `Nq > Nk`;
   head dims 16, 32, 80, 100 and 128; many short heads and one 4096-long head; misaligned pointers, padded row
   strides and the `[B, N, H, d]` memory order; uniform, Laplace and log-normal inputs; large scores.
-- **Timed (bench) shape: `(4, 8, 2048, 2048, 64)`**, contiguous and aligned.
+- **Timed (bench) shape: `(4, 16, 4096, 4096, 64)`**, contiguous and aligned.
 
-## Hardware (GeForce MX450, measured)
+## Hardware (GeForce RTX 5070 Ti Laptop GPU, measured)
 
-- sm_75 (Turing), 14 SMs, 896 FP32 cores, no tensor cores, 2 GB GDDR5, ~1 MB L2, 64 KB shared memory per SM,
-  64K registers per SM.
-- Measured device-to-device copy bandwidth: **~47.9 GB/s** (re-measured by the judge; see `get_task`).
+- sm_120 (Blackwell GB205), 46 SMs, 5888 FP32 cores, 12 GB GDDR7 (192-bit), 36 MB L2, up to 99 KB shared memory per
+  block, 64K registers per SM. The card has tensor cores, but this FP32 task does not allow them (see the source rules).
+- Measured device-to-device copy bandwidth: **~450-580 GB/s** (re-measured by the judge; see `get_task`).
 - Speed of light: compute-bound. Only the unmasked (query, key) pairs count, so skipping fully masked work is
   legitimate: `FLOPs = 4 * B * H * d * pairs`, with `pairs = Nq * (Nq + 1) / 2` when `Nq == Nk`. At the bench shape
-  that is **17.2 GFLOP, t_min ≈ 5.2 ms** at the 1845 MHz max boost clock (3.31 TFLOPS). Under sustained load the
-  card is power-capped and runs nearer 1250 MHz. The exponentials run on the special-function units, outside
-  this count.
+  that is **137.5 GFLOP, t_min ≈ 3.76 ms** at the judge's 3105 MHz max clock (36.6 TFLOPS). At full power the card
+  holds about 2700-2790 MHz. The exponentials run on the special-function units, outside this count.
 - Baseline: `F.scaled_dot_product_attention(Q, K, V, is_causal=True)`, which runs PyTorch's memory-efficient
   (CUTLASS) attention kernel in FP32.
 

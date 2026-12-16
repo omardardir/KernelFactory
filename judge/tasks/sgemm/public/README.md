@@ -81,7 +81,7 @@ def launch(k, A, B, C):                   # exactly this signature
 
 ## Hardware (GeForce RTX 5070 Ti Laptop GPU)
 
-- sm_120 (Blackwell GB205, laptop GPU), 46 SMs, 5888 FP32 cores, 12 GB GDDR7 (192-bit), ~48 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
+- sm_120 (Blackwell GB205, laptop GPU), 46 SMs, 5888 FP32 cores, 12 GB GDDR7 (192-bit), 36 MB L2, up to 99 KB shared memory per block, 64K registers per SM. The tasks are FP32: half/bf16 types stay banned and results must meet FP32 accuracy.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
 - Nominal peak FP32: CORES x 2 FLOP x boost clock; the bench shapes' t_min at the max boost clock is under
   *Live judge numbers* below. Compute-bound work needs (peak FLOP/s / measured bandwidth) FLOP per DRAM byte to

@@ -11,7 +11,7 @@ import os
 
 import pytest
 
-from judge import db, preflight
+from judge import config, db, preflight
 from judge.run_local import judge_candidate
 from judge.selftest import check_task
 from judge.tasks.base import load_task
