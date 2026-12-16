@@ -61,7 +61,7 @@ def launch(k, A, B, C):                   # exactly this signature
 - Allowed: arithmetic, `if`, `for ... in range(...)`, local assignment, tuples/lists,
   `k.<kernel>(grid=, block=, args=, smem=)`, tensor metadata (`shape`, `stride()`, `numel()`,
   `storage_offset()`, `data_ptr()`, `dim()`, `is_contiguous()`, `size()`), helpers `cdiv`, `next_pow2`,
-  `i64`, `f32`, `f64`, `NUM_SMS` (=14), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
+  `i64`, `f32`, `f64`, `NUM_SMS` (=24), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
 - Tensors may only be used for metadata or passed inside a kernel's `args=[...]` list.
 - Forbidden: imports, `torch`, globals, lambdas, classes, `while`, `try`, `with`, default arguments,
   attribute/subscript assignment, anything starting with `_`, returning a value.
@@ -79,21 +79,20 @@ def launch(k, A, B, C):                   # exactly this signature
 - **Timed (bench) shapes, both reported:** `M=N=K=2048` (first, the headline) and `M=4096, N=1024, K=2048`.
   Both are 17.2 GFLOP, contiguous and aligned.
 
-## Hardware (GeForce MX450, measured)
+## Hardware (GeForce GTX 1660 Ti)
 
-- sm_75 (Turing), 14 SMs, 896 FP32 cores, 2 GB GDDR5, ~1 MB L2, 64 KB shared memory per SM, 64K registers per SM.
-- Measured device-to-device copy bandwidth: **~47.9 GB/s** (re-measured by the judge; see `get_task`).
-- Nominal peak FP32: 896 cores x 2 FLOP x 1845 MHz = **3.31 TFLOPS**. Under sustained heavy FP32 load the card
-  hits its power cap and the SM clock drops (cuBLAS runs at ~1.2-1.3 GHz). Compute-bound work needs about
-  69 FLOP per DRAM byte here (3.31 TFLOPS / 48 GB/s), unusually high: data reuse in shared memory and registers
-  decides everything.
-- Baseline: **cuBLAS** via `torch.matmul(A, B, out=C)`, ~13.8 ms per bench shape (~38% of nominal peak).
+- sm_75 (Turing TU116), 24 SMs, 1536 FP32 cores, 6 GB GDDR6 (192-bit), 1.5 MB L2, 64 KB shared memory per SM, 64K registers per SM, no tensor cores.
+- Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
+
+- Nominal peak FP32: CORES x 2 FLOP x boost clock; the bench shapes' t_min at the max boost clock is under
+  *Live judge numbers* below. Compute-bound work needs peak FLOP/s divided by the measured bandwidth FLOP per
+  DRAM byte: data reuse in shared memory and registers decides everything.
+- Baseline: **cuBLAS** via `torch.matmul(A, B, out=C)` (latency under *Live judge numbers* below).
 - The speedup is reported **vs cuBLAS** (1.0x = cuBLAS speed), plus TFLOPS and % of nominal peak.
-- Speed-of-light rule: `t_min = 2MNK / (896 x 2 x f)`, where `f` is the **1845 MHz max boost clock** (or a higher
-  logged clock, if one ever appears). Below 0.98 x t_min is rejected as physically impossible; above 85% of that peak
-  gets a `REVIEW` flag. The verdict also shows % of peak at the highest clock logged while your kernel was timed, for
-  information only: the clock is sampled every 100 ms and the card boosts briefly between power-capped stretches,
-  so timings can be bimodal and that logged figure is rough.
+- Speed-of-light rule: `t_min = 2MNK / (1536 x 2 x f)`, where `f` is the **2160 MHz max boost clock** (or a
+  higher logged clock, if one ever appears). Below 0.98 x t_min is rejected as physically impossible; above 85% of
+  that peak gets a `REVIEW` flag. The verdict also shows % of peak at the highest clock logged while your kernel
+  was timed, for information only.
 
 ## Verdicts
 

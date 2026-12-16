@@ -59,7 +59,7 @@ def launch(k, x, out):                    # exactly this signature
 - Allowed: arithmetic, `if`, `for ... in range(...)`, local assignment, tuples/lists,
   `k.<kernel>(grid=, block=, args=, smem=)`, tensor metadata (`shape`, `stride()`, `numel()`,
   `storage_offset()`, `data_ptr()`, `dim()`, `is_contiguous()`, `size()`), helpers `cdiv`, `next_pow2`,
-  `i64`, `f32`, `f64`, `NUM_SMS` (=14), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
+  `i64`, `f32`, `f64`, `NUM_SMS` (=24), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
 - Tensors may only be used for metadata or passed inside a kernel's `args=[...]` list.
 - Forbidden: imports, `torch`, globals, lambdas, classes, `while`, `try`, `with`, default arguments,
   attribute/subscript assignment, anything starting with `_`, returning a value.
@@ -75,12 +75,13 @@ def launch(k, x, out):                    # exactly this signature
   other value distributions (large magnitudes, values near the `expf` overflow point).
 - **Timed (bench) shape: `T=4096, d=8192`**, contiguous and aligned.
 
-## Hardware (GeForce MX450, measured)
+## Hardware (GeForce GTX 1660 Ti)
 
-- sm_75 (Turing), 14 SMs, 896 FP32 cores, 2 GB GDDR5, ~1 MB L2, 64 KB shared memory per SM.
-- Measured device-to-device copy bandwidth: **~47.9 GB/s** (re-measured by the judge; see `get_task`).
-- Speed of light for this task: `12 * T * d` bytes / copy bandwidth ≈ **8.4 ms** at the bench shape.
-- Eager PyTorch baseline: `torch.mul(F.silu(x[:, :d]), x[:, d:], out=out)`, ~14 ms.
+- sm_75 (Turing TU116), 24 SMs, 1536 FP32 cores, 6 GB GDDR6 (192-bit), 1.5 MB L2, 64 KB shared memory per SM, 64K registers per SM, no tensor cores.
+- Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
+
+- Speed of light for this task: `12 * T * d` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below).
+- Eager PyTorch baseline: `torch.mul(F.silu(x[:, :d]), x[:, d:], out=out)` (latency under *Live judge numbers* below).
 
 ## Verdicts
 

@@ -1,6 +1,6 @@
 # Kernel Factory agent workspace
 
-You optimize CUDA kernels for a GeForce MX450 (sm_75). You never run code on the GPU yourself: every
+You optimize CUDA kernels for a GeForce GTX 1660 Ti (sm_75). You never run code on the GPU yourself: every
 candidate goes through the shared judge, an MCP server named `kernel-judge`.
 
 ## Workflow

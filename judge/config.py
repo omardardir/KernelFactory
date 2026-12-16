@@ -15,29 +15,22 @@ PYTHON = str(ROOT / ".venv" / "Scripts" / "python.exe")
 HOST = "127.0.0.1"
 PORT = 8765
 
-# --- hardware (MX450, probed 2026-12-07) ---
-# On a new card: run `python -m judge.hwprobe` and calibrate before any agent run (see GPU_SETUP.md).
-GPU_NAME = "NVIDIA GeForce MX450"
+# --- hardware (GTX 1660 Ti) ---
+# PROVISIONAL datasheet values. Before any agent run: `python -m judge.hwprobe` must print OK, then calibrate
+# (GPU_SETUP.md). MAX_SM_CLOCK_MHZ must be >= `nvidia-smi --query-gpu=clocks.max.sm`; too low rejects honest kernels.
+GPU_NAME = "NVIDIA GeForce GTX 1660 Ti"
 GPU_ARCH = "sm_75"
-NUM_SMS = 14
+NUM_SMS = 24
 WARP = 32
-CORES = 896
+CORES = 1536
 MAX_THREADS_PER_BLOCK = 1024
 SMEM_DEFAULT_LIMIT = 48 * 1024
 SMEM_OPTIN_LIMIT = 64 * 1024
-L2_BYTES = 1024 * 1024
-FALLBACK_COPY_BW_GBS = 47.9          # used until the first bandwidth probe lands (M5: 47.89 GB/s, CV 0.13%)
-# Read-only traffic is faster than any read+write mix on this GDDR5 bus (no read/write turnarounds): a float4
-# streaming reduction reads at 51.3 GB/s (M7, 2026-12-15). Tasks whose traffic is almost all reads
-# (Task.traffic = "read", e.g. cross-entropy) use this limit; an honest single-pass kernel hit 104% of the copy limit.
-FALLBACK_READ_BW_GBS = 51.3
-FALLBACK_SM_CLOCK_MHZ = 1845
-# Highest SM clock the card can run (max boost). The compute-bound speed-of-light rule uses
-# max(this, highest logged clock): nvidia-smi samples every 100 ms, so a short timing window (quick mode: ~1
-# sample) can miss the brief boosts to ~1800 MHz the power controller grants between capped ~1245 MHz stretches.
-# sgemm_run1 job-0195 logged 1320 MHz while its trials ran partly boosted; a t_min from that clock can reject an
-# honest kernel. The max boost clock never under-estimates, so REJECT/REVIEW can't fire on honest work.
-MAX_SM_CLOCK_MHZ = 1845
+L2_BYTES = 1536 * 1024
+FALLBACK_COPY_BW_GBS = 250.0         # used only until the daemon's first bandwidth probe lands
+FALLBACK_READ_BW_GBS = 265.0
+FALLBACK_SM_CLOCK_MHZ = 1770           # nominal boost (datasheet): used for "% of nominal peak" reports
+MAX_SM_CLOCK_MHZ = 2160               # speed-of-light clock: set to nvidia-smi clocks.max.sm (hwprobe checks)
 
 # --- candidate limits ---
 MAX_SOURCE_BYTES = 100 * 1024
@@ -55,7 +48,7 @@ TRIALS_QUICK = 10
 TRIALS_SLOW = 10
 SLOW_FACTOR = 10.0                   # first warmup > 10x baseline -> SLOW
 RECHECK_FRACTION = 0.10
-L2_FLUSH_BYTES = 32 * 1024 * 1024
+L2_FLUSH_BYTES = 32 * 1024 * 1024           # >= 2 x L2
 TIMER_MISMATCH_HI = 1.5
 CLOCK_SAMPLE_MS = 100
 CLOCK_DROP_FRACTION = 0.9
@@ -66,7 +59,7 @@ BAD_THROTTLE_BITS = 0x8 | 0x20 | 0x40 | 0x80   # HW slowdown, SW thermal, HW the
 # --- plausibility (§5 stage 8) ---
 # The positive controls' expected speedup ranges (tests/suites.py) were measured on the MX450. On any other
 # card the GPU self-test still checks verdicts, flags and the speed limit, but only reports the speedups.
-SPEEDUP_RANGES_CALIBRATED = True
+SPEEDUP_RANGES_CALIBRATED = False
 # Confirmed by M5 calibration calib-20261207-094210 (10 rounds; see data/calibration/): the fastest positive
 # control (vLLM-style, block per row) peaks at 0.998 of t_min in full mode, quick mode at 0.994, so
 # REVIEW (> 1.0 x the speed limit) never fires on honest kernels and REJECT (> 1.11) has an 11% margin.
