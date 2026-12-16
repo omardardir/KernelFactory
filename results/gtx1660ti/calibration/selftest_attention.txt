@@ -1,0 +1,20 @@
+============================= test session starts =============================
+platform win32 -- Python 3.13.17, pytest-9.1.1, pluggy-1.7.0
+rootdir: D:\Engineering\CESS\Fall 26\Parallel\project\KernelFactory
+configfile: pyproject.toml
+plugins: anyio-4.16.0
+collected 153 items / 123 deselected / 30 selected
+
+judge\tests\test_judge.py ................[run_local] timing baseline (job-0002) ...
+BASELINE job-0002 attention: copy BW 256.1 GB/s; 4x16x2048x2048x64 SDPA 14.110 ms (CI 14.085-14.190) = 2.436 TFLOPS, 37.8% of nominal peak (47.2% at the 1680 MHz max logged clock); kernels _Z39fmha_cutlassF_f32_aligned_64x64_rf_sm75N22PyTorchMemEffAttention15AttentionKernelIfN7cutlass4arch4Sm75ELb1ELi64ELi64ELi64ELb1ELb1EE6ParamsE
+..........
+AG1_naive_row_per_thread: speedup 0.034, sol 0.012950573003631909
+.
+AG2_flash_tiled: speedup 0.924, sol 0.3489946046580127
+.
+AG3_flash_fast_math: speedup 0.922, sol 0.3483401185464544
+.
+AG4_split_kv_ws: speedup 0.766, sol 0.2894379559304802
+.
+
+=============== 30 passed, 123 deselected in 207.50s (0:03:27) ================

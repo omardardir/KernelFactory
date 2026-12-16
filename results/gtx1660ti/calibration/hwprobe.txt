@@ -1,0 +1,12 @@
+item                             measured              config.py
+name               NVIDIA GeForce GTX 1660 Ti NVIDIA GeForce GTX 1660 Ti
+GPU_ARCH                            sm_75                  sm_75  ok
+NUM_SMS                                24                     24  ok
+CORES                                1536                   1536  ok
+SMEM_OPTIN_LIMIT                    65536                  65536  ok
+L2_BYTES                          1572864                1572864  ok
+MAX_SM_CLOCK_MHZ                     2100                   2160  ok
+memory                            6.0 GiB
+driver                      621.47 (WDDM)
+
+OK: config matches this GPU

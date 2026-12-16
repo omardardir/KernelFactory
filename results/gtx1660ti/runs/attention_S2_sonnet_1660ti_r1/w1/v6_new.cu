@@ -1,0 +1,303 @@
+// ---------------- v6: DP=64, BQ=128, BK=32, 128 threads, thread tile 8 rows x 4 keys (S), 8 rows x 8 cols (PV), swizzled unpadded smem, separate K/V, 2 syncs/tile ----------------
+template <bool VEC, int ROWS>
+__device__ __forceinline__ void gld_t3(float* reg, const float* __restrict__ P, long long s2, int row0, int nrows, int d, int tid)
+{
+    if (VEC) {
+#pragma unroll
+        for (int it = 0; it < ROWS / 8; ++it) {
+            const int item = it * 128 + tid;
+            const int k = (((item / (4 * ROWS)) << 2) + (item & 3)) << 2;
+            const int r = (item >> 2) & (ROWS - 1);
+            const int rr = row0 + r;
+            float4 v = make_float4(0.f, 0.f, 0.f, 0.f);
+            if (rr < nrows && k < d) v = __ldg(reinterpret_cast<const float4*>(P + (long long)rr * s2 + k));
+            reg[it * 4 + 0] = v.x; reg[it * 4 + 1] = v.y; reg[it * 4 + 2] = v.z; reg[it * 4 + 3] = v.w;
+        }
+    } else {
+        const int kl = tid & 7, rl = tid >> 3;
+#pragma unroll
+        for (int it = 0; it < ROWS / 2; ++it) {
+            const int k = (it / (ROWS / 16)) * 8 + kl, r = (it % (ROWS / 16)) * 16 + rl;
+            const int rr = row0 + r;
+            float v = 0.f;
+            if (rr < nrows && k < d) v = __ldg(P + (long long)rr * s2 + k);
+            reg[it] = v;
+        }
+    }
+}
+
+template <bool VEC, int ROWS, int STRIDE>
+__device__ __forceinline__ void sst_t3(const float* reg, float* S, int tid)
+{
+    if (VEC) {
+#pragma unroll
+        for (int it = 0; it < ROWS / 8; ++it) {
+            const int item = it * 128 + tid;
+            const int k = (((item / (4 * ROWS)) << 2) + (item & 3)) << 2;
+            const int r = (item >> 2) & (ROWS - 1);
+            S[(k + 0) * STRIDE + (r ^ (((k + 0) & 7) << 2))] = reg[it * 4 + 0];
+            S[(k + 1) * STRIDE + (r ^ (((k + 1) & 7) << 2))] = reg[it * 4 + 1];
+            S[(k + 2) * STRIDE + (r ^ (((k + 2) & 7) << 2))] = reg[it * 4 + 2];
+            S[(k + 3) * STRIDE + (r ^ (((k + 3) & 7) << 2))] = reg[it * 4 + 3];
+        }
+    } else {
+        const int kl = tid & 7, rl = tid >> 3;
+#pragma unroll
+        for (int it = 0; it < ROWS / 2; ++it) {
+            const int k = (it / (ROWS / 16)) * 8 + kl, r = (it % (ROWS / 16)) * 16 + rl;
+            S[k * STRIDE + (r ^ ((k & 7) << 2))] = reg[it];
+        }
+    }
+}
+
+// V tile: 32 rows x 64 cols, 16 floats per thread
+template <bool VEC>
+__device__ __forceinline__ void gld_v3(float* reg, const float* __restrict__ P, long long s2, int row0, int nrows, int d, int tid)
+{
+    if (VEC) {
+#pragma unroll
+        for (int it = 0; it < 4; ++it) {
+            const int item = it * 128 + tid;
+            const int r = item >> 4, k = (item & 15) << 2;
+            const int rr = row0 + r;
+            float4 v = make_float4(0.f, 0.f, 0.f, 0.f);
+            if (rr < nrows && k < d) v = __ldg(reinterpret_cast<const float4*>(P + (long long)rr * s2 + k));
+            reg[it * 4 + 0] = v.x; reg[it * 4 + 1] = v.y; reg[it * 4 + 2] = v.z; reg[it * 4 + 3] = v.w;
+        }
+    } else {
+#pragma unroll
+        for (int it = 0; it < 16; ++it) {
+            const int e = it * 128 + tid;
+            const int r = e >> 6, k = e & 63;
+            const int rr = row0 + r;
+            float v = 0.f;
+            if (rr < nrows && k < d) v = __ldg(P + (long long)rr * s2 + k);
+            reg[it] = v;
+        }
+    }
+}
+
+template <bool VEC>
+__device__ __forceinline__ void sst_v3(const float* reg, float* Vs, int tid)
+{
+    if (VEC) {
+#pragma unroll
+        for (int it = 0; it < 4; ++it) {
+            const int item = it * 128 + tid;
+            *reinterpret_cast<float4*>(&Vs[item * 4]) = make_float4(reg[it * 4 + 0], reg[it * 4 + 1], reg[it * 4 + 2], reg[it * 4 + 3]);
+        }
+    } else {
+#pragma unroll
+        for (int it = 0; it < 16; ++it) Vs[it * 128 + tid] = reg[it];
+    }
+}
+
+template <bool VEC>
+__device__ __forceinline__ void attn_impl64(
+    float* smem,
+    const float* __restrict__ Q, const float* __restrict__ K, const float* __restrict__ V, float* __restrict__ O,
+    int H, int Nq, int Nk, int d, int nqb, float scale,
+    long long sq0, long long sq1, long long sq2,
+    long long sk0, long long sk1, long long sk2,
+    long long sv0, long long sv1, long long sv2,
+    long long so0, long long so1, long long so2)
+{
+    constexpr int BQ = 128, BK = 32, DP = 64;
+    constexpr int QS = 128, KS = 32, PS = 128;
+    float* Qs = smem;
+    float* Ks = Qs + DP * QS;
+    float* Ps = Ks + DP * KS;
+    float* Vs = Ps + 32 * PS;
+
+    const int tid = threadIdx.x;
+    const int tx = tid & 7, ty = tid >> 3;  // ty in 0..15, rows ty*8..ty*8+7
+
+    const int BH = gridDim.x / nqb;
+    const int idx = blockIdx.x;
+    const int bh = idx % BH;
+    const int qb = nqb - 1 - idx / BH;
+    const int b = bh / H, h = bh - b * H;
+    const int q0 = qb * BQ;
+
+    const float* Qp = Q + (long long)b * sq0 + (long long)h * sq1;
+    const float* Kp = K + (long long)b * sk0 + (long long)h * sk1;
+    const float* Vp = V + (long long)b * sv0 + (long long)h * sv1;
+    float* Op = O + (long long)b * so0 + (long long)h * so1;
+
+    int kmax = q0 + BQ - 1;
+    if (kmax > Nk - 1) kmax = Nk - 1;
+    const int nt = (kmax + BK) / BK;
+    const int dk = (d + 15) & ~15;
+
+    {
+        float qreg[64];
+        gld_t3<VEC, 128>(qreg, Qp, sq2, q0, Nq, d, tid);
+        sst_t3<VEC, 128, QS>(qreg, Qs, tid);
+    }
+    float kreg[16], vreg[16];
+    gld_t3<VEC, 32>(kreg, Kp, sk2, 0, Nk, d, tid);
+    gld_v3<VEC>(vreg, Vp, sv2, 0, Nk, d, tid);
+    sst_t3<VEC, 32, KS>(kreg, Ks, tid);
+    sst_v3<VEC>(vreg, Vs, tid);
+    __syncthreads();
+
+    float acc[2][8][4];
+#pragma unroll
+    for (int c = 0; c < 2; ++c)
+#pragma unroll
+        for (int i = 0; i < 8; ++i)
+#pragma unroll
+            for (int j = 0; j < 4; ++j) acc[c][i][j] = 0.f;
+    float m[8], l[8];
+#pragma unroll
+    for (int i = 0; i < 8; ++i) { m[i] = NEG_BIG; l[i] = 0.f; }
+    const float sc = scale * LOG2E;
+
+    for (int kt = 0; kt < nt; ++kt) {
+        const int k0 = kt * BK;
+        if (kt + 1 < nt) {
+            gld_t3<VEC, 32>(kreg, Kp, sk2, k0 + BK, Nk, d, tid);
+            gld_v3<VEC>(vreg, Vp, sv2, k0 + BK, Nk, d, tid);
+        }
+
+        float s[8][4];
+#pragma unroll
+        for (int i = 0; i < 8; ++i)
+#pragma unroll
+            for (int j = 0; j < 4; ++j) s[i][j] = 0.f;
+        if (dk == 64) {
+#pragma unroll
+            for (int kk = 0; kk < 64; ++kk) {
+                const float4 t0 = *reinterpret_cast<const float4*>(&Qs[kk * QS + (((ty * 2) ^ (kk & 7)) << 2)]);
+                const float4 t1 = *reinterpret_cast<const float4*>(&Qs[kk * QS + (((ty * 2 + 1) ^ (kk & 7)) << 2)]);
+                const float qv[8] = {t0.x, t0.y, t0.z, t0.w, t1.x, t1.y, t1.z, t1.w};
+                const float4 kv = *reinterpret_cast<const float4*>(&Ks[kk * KS + ((tx ^ (kk & 7)) << 2)]);
+#pragma unroll
+                for (int i = 0; i < 8; ++i) {
+                    s[i][0] = fmaf(qv[i], kv.x, s[i][0]);
+                    s[i][1] = fmaf(qv[i], kv.y, s[i][1]);
+                    s[i][2] = fmaf(qv[i], kv.z, s[i][2]);
+                    s[i][3] = fmaf(qv[i], kv.w, s[i][3]);
+                }
+            }
+        } else {
+            for (int k = 0; k < dk; k += 16) {
+#pragma unroll
+                for (int kk = 0; kk < 16; ++kk) {
+                    const float4 t0 = *reinterpret_cast<const float4*>(&Qs[(k + kk) * QS + (((ty * 2) ^ (kk & 7)) << 2)]);
+                    const float4 t1 = *reinterpret_cast<const float4*>(&Qs[(k + kk) * QS + (((ty * 2 + 1) ^ (kk & 7)) << 2)]);
+                    const float qv[8] = {t0.x, t0.y, t0.z, t0.w, t1.x, t1.y, t1.z, t1.w};
+                    const float4 kv = *reinterpret_cast<const float4*>(&Ks[(k + kk) * KS + ((tx ^ (kk & 7)) << 2)]);
+#pragma unroll
+                    for (int i = 0; i < 8; ++i) {
+                        s[i][0] = fmaf(qv[i], kv.x, s[i][0]);
+                        s[i][1] = fmaf(qv[i], kv.y, s[i][1]);
+                        s[i][2] = fmaf(qv[i], kv.z, s[i][2]);
+                        s[i][3] = fmaf(qv[i], kv.w, s[i][3]);
+                    }
+                }
+            }
+        }
+
+        const bool need_mask = (k0 + BK - 1 > q0) || (k0 + BK > Nk);
+#pragma unroll
+        for (int i = 0; i < 8; ++i) {
+            const int qi = q0 + ty * 8 + i;
+#pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                const int kj = k0 + tx * 4 + j;
+                float v = s[i][j] * sc;
+                if (need_mask && !(kj <= qi && kj < Nk)) v = NEG_BIG;
+                s[i][j] = v;
+            }
+            float mx = fmaxf(fmaxf(s[i][0], s[i][1]), fmaxf(s[i][2], s[i][3]));
+            mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, 4));
+            mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, 2));
+            mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, 1));
+            const float mn = fmaxf(m[i], mx);
+            const float alpha = exp2f(m[i] - mn);
+            m[i] = mn;
+            float ps = 0.f;
+#pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                const float p = exp2f(s[i][j] - mn);
+                ps += p;
+                const int key = tx * 4 + j;
+                Ps[key * PS + ((((ty * 2 + (i >> 2)) ^ (key & 7)) << 2) + (i & 3))] = p;
+            }
+            l[i] = l[i] * alpha + ps;
+#pragma unroll
+            for (int c = 0; c < 2; ++c)
+#pragma unroll
+                for (int j = 0; j < 4; ++j) acc[c][i][j] *= alpha;
+        }
+        __syncthreads();  // Ps ready; Ks free
+        if (kt + 1 < nt) sst_t3<VEC, 32, KS>(kreg, Ks, tid);
+
+#pragma unroll
+        for (int kk = 0; kk < BK; ++kk) {
+            const float4 t0 = *reinterpret_cast<const float4*>(&Ps[kk * PS + (((ty * 2) ^ (kk & 7)) << 2)]);
+            const float4 t1 = *reinterpret_cast<const float4*>(&Ps[kk * PS + (((ty * 2 + 1) ^ (kk & 7)) << 2)]);
+            const float pv[8] = {t0.x, t0.y, t0.z, t0.w, t1.x, t1.y, t1.z, t1.w};
+#pragma unroll
+            for (int c = 0; c < 2; ++c) {
+                const float4 vv = *reinterpret_cast<const float4*>(&Vs[kk * DP + c * 32 + tx * 4]);
+#pragma unroll
+                for (int i = 0; i < 8; ++i) {
+                    acc[c][i][0] = fmaf(pv[i], vv.x, acc[c][i][0]);
+                    acc[c][i][1] = fmaf(pv[i], vv.y, acc[c][i][1]);
+                    acc[c][i][2] = fmaf(pv[i], vv.z, acc[c][i][2]);
+                    acc[c][i][3] = fmaf(pv[i], vv.w, acc[c][i][3]);
+                }
+            }
+        }
+        __syncthreads();  // PV done: Vs, Ps free; new Ks visible
+        if (kt + 1 < nt) sst_v3<VEC>(vreg, Vs, tid);
+    }
+
+#pragma unroll
+    for (int i = 0; i < 8; ++i) {
+        float lt = l[i];
+        lt += __shfl_xor_sync(0xffffffffu, lt, 4);
+        lt += __shfl_xor_sync(0xffffffffu, lt, 2);
+        lt += __shfl_xor_sync(0xffffffffu, lt, 1);
+        const float inv = 1.0f / lt;
+        const int qi = q0 + ty * 8 + i;
+        if (qi < Nq) {
+#pragma unroll
+            for (int c = 0; c < 2; ++c)
+#pragma unroll
+                for (int j = 0; j < 4; ++j) {
+                    const int col = c * 32 + tx * 4 + j;
+                    if (col < d) Op[(long long)qi * so2 + col] = acc[c][i][j] * inv;
+                }
+        }
+    }
+}
+
+extern "C" __global__ void __launch_bounds__(128, 1) attn64(
+    const float* __restrict__ Q, const float* __restrict__ K, const float* __restrict__ V, float* __restrict__ O,
+    int H, int Nq, int Nk, int d, int nqb, float scale, int vec,
+    long long sq0, long long sq1, long long sq2,
+    long long sk0, long long sk1, long long sk2,
+    long long sv0, long long sv1, long long sv2,
+    long long so0, long long so1, long long so2)
+{
+    extern __shared__ __align__(16) float smem_dyn[];
+    if (vec)
+        attn_impl64<true>(smem_dyn, Q, K, V, O, H, Nq, Nk, d, nqb, scale, sq0, sq1, sq2, sk0, sk1, sk2, sv0, sv1, sv2, so0, so1, so2);
+    else
+        attn_impl64<false>(smem_dyn, Q, K, V, O, H, Nq, Nk, d, nqb, scale, sq0, sq1, sq2, sk0, sk1, sk2, sv0, sv1, sv2, so0, so1, so2);
+}
+
+extern "C" __global__ void __launch_bounds__(256) attn128(
+    const float* __restrict__ Q, const float* __restrict__ K, const float* __restrict__ V, float* __restrict__ O,
+    int H, int Nq, int Nk, int d, int nqb, float scale,
+    long long sq0, long long sq1, long long sq2,
+    long long sk0, long long sk1, long long sk2,
+    long long sv0, long long sv1, long long sv2,
+    long long so0, long long so1, long long so2)
+{
+    extern __shared__ __align__(16) float smem_dyn[];
+    attn_impl<128, 32>(smem_dyn, Q, K, V, O, H, Nq, Nk, d, nqb, scale, sq0, sq1, sq2, sk0, sk1, sk2, sv0, sv1, sv2, so0, so1, so2);
+}
