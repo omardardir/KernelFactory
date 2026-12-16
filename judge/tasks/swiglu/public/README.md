@@ -75,9 +75,9 @@ def launch(k, x, out):                    # exactly this signature
   other value distributions (large magnitudes, values near the `expf` overflow point).
 - **Timed (bench) shape: `T=4096, d=8192`**, contiguous and aligned.
 
-## Hardware (GeForce GTX 1660 Ti)
+## Hardware (GeForce GTX 1660 Ti laptop GPU)
 
-- sm_75 (Turing TU116), 24 SMs, 1536 FP32 cores, 6 GB GDDR6 (192-bit), 1.5 MB L2, 64 KB shared memory per SM, 64K registers per SM, no tensor cores.
+- sm_75 (Turing TU116, laptop GPU), 24 SMs, 1536 FP32 cores, 6 GB GDDR6 (192-bit), 1.5 MB L2, 64 KB shared memory per SM, 64K registers per SM, no tensor cores.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
 - Speed of light for this task: `12 * T * d` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below).
 - Eager PyTorch baseline: `torch.mul(F.silu(x[:, :d]), x[:, d:], out=out)` (latency under *Live judge numbers* below).

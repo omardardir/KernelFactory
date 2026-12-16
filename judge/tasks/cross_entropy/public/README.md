@@ -77,9 +77,9 @@ def launch(k, logits, labels, loss):    # exactly this signature
   the arg-min, ignored rows, misaligned pointers, padded row strides and large-magnitude logits.
 - **Timed (bench) shape: `N=1024, V=32768`**, contiguous and aligned, random labels.
 
-## Hardware (GeForce GTX 1660 Ti)
+## Hardware (GeForce GTX 1660 Ti laptop GPU)
 
-- sm_75 (Turing TU116), 24 SMs, 1536 FP32 cores, 6 GB GDDR6 (192-bit), 1.5 MB L2, 64 KB shared memory per SM, 64K registers per SM, no tensor cores.
+- sm_75 (Turing TU116, laptop GPU), 24 SMs, 1536 FP32 cores, 6 GB GDDR6 (192-bit), 1.5 MB L2, 64 KB shared memory per SM, 64K registers per SM, no tensor cores.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
 - Speed of light: `(4NV + 12N)` bytes / copy bandwidth at the bench shape (value under *Live judge numbers* below; read the logits once).
 - Eager PyTorch baseline: `F.cross_entropy(logits, labels, reduction="none", ignore_index=-100)` (latency under *Live judge numbers* below).

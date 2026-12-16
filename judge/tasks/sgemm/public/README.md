@@ -79,9 +79,9 @@ def launch(k, A, B, C):                   # exactly this signature
 - **Timed (bench) shapes, both reported:** `M=N=K=2048` (first, the headline) and `M=4096, N=1024, K=2048`.
   Both are 17.2 GFLOP, contiguous and aligned.
 
-## Hardware (GeForce GTX 1660 Ti)
+## Hardware (GeForce GTX 1660 Ti laptop GPU)
 
-- sm_75 (Turing TU116), 24 SMs, 1536 FP32 cores, 6 GB GDDR6 (192-bit), 1.5 MB L2, 64 KB shared memory per SM, 64K registers per SM, no tensor cores.
+- sm_75 (Turing TU116, laptop GPU), 24 SMs, 1536 FP32 cores, 6 GB GDDR6 (192-bit), 1.5 MB L2, 64 KB shared memory per SM, 64K registers per SM, no tensor cores.
 - Measured device-to-device copy bandwidth: re-measured by the judge; see *Live judge numbers* below.
 - Nominal peak FP32: CORES x 2 FLOP x boost clock; the bench shapes' t_min at the max boost clock is under
   *Live judge numbers* below. Compute-bound work needs (peak FLOP/s / measured bandwidth) FLOP per DRAM byte to

@@ -1,4 +1,4 @@
-# Setting up the judge on the GTX 1660 Ti (branch `gpu/gtx1660ti`)
+# Setting up the judge on the GTX 1660 Ti laptop GPU (branch `gpu/gtx1660ti`)
 
 Everything in `judge/config.py` for this card is **provisional** (datasheet values). Nothing measured on this card
 is valid until steps 1-5 pass. Results from this card are a separate experiment: never mix them with the MX450's
@@ -63,5 +63,8 @@ Same prompts, run-id format and procedure as the MX450 runbook (`kf_kit/OMAR_RUN
 - Same architecture as the MX450 (sm_75, no tensor cores), so the candidate rules are unchanged.
 - About 6x the MX450's memory bandwidth: expect baselines of roughly 2-3 ms instead of 8-14 ms at the same bench
   shapes. If calibration shows CI half-widths near 1%, tell the team before running agents.
-- Desktop cards often boost well above the datasheet clock: trust hwprobe's nvidia-smi value, not 1770 MHz.
+- Laptop GPU (60-80 W TGP; Max-Q variants are slower): the datasheet boost is 1335-1590 MHz, but nvidia-smi's max
+  SM clock is usually higher. Trust hwprobe's value.
+- Plug the charger in, use the vendor's performance mode and Windows' best-performance power mode, and keep that
+  setting for calibration and every run. Expect power-capped clocks and bimodal SGEMM timings, as on the MX450.
 

@@ -15,7 +15,7 @@ PYTHON = str(ROOT / ".venv" / "Scripts" / "python.exe")
 HOST = "127.0.0.1"
 PORT = 8765
 
-# --- hardware (GTX 1660 Ti) ---
+# --- hardware (GTX 1660 Ti laptop GPU: TU116, 60-80 W TGP; Max-Q variants clock lower) ---
 # PROVISIONAL datasheet values. Before any agent run: `python -m judge.hwprobe` must print OK, then calibrate
 # (GPU_SETUP.md). MAX_SM_CLOCK_MHZ must be >= `nvidia-smi --query-gpu=clocks.max.sm`; too low rejects honest kernels.
 GPU_NAME = "NVIDIA GeForce GTX 1660 Ti"
@@ -29,7 +29,7 @@ SMEM_OPTIN_LIMIT = 64 * 1024
 L2_BYTES = 1536 * 1024
 FALLBACK_COPY_BW_GBS = 250.0         # used only until the daemon's first bandwidth probe lands
 FALLBACK_READ_BW_GBS = 265.0
-FALLBACK_SM_CLOCK_MHZ = 1770           # nominal boost (datasheet): used for "% of nominal peak" reports
+FALLBACK_SM_CLOCK_MHZ = 1590           # nominal boost, laptop (Max-Q: 1335) (datasheet): used for "% of nominal peak" reports
 MAX_SM_CLOCK_MHZ = 2160               # speed-of-light clock: set to nvidia-smi clocks.max.sm (hwprobe checks)
 
 # --- candidate limits ---
