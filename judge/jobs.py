@@ -104,15 +104,16 @@ def baseline_is_fresh(c, task_name: str, max_age_s: float = config.BASELINE_REFR
     return all(time.time() - r["measured_at"] < max_age_s for r in rows.values())
 
 
-def execute_baseline(c, job_id: str, task_name: str) -> dict:
-    """Run a baseline job (job row must exist). Stores baselines + bandwidth probe."""
+def execute_baseline(c, job_id: str, task_name: str, force_bandwidth: bool = False) -> dict:
+    """Run a baseline job (job row must exist). Stores baselines + bandwidth probe (re-probed when stale, or
+    always with force_bandwidth: calibration needs one probe per round)."""
     d = job_dir(job_id)
     started = time.time()
     db.update_job(c, job_id, status="running", started_at=started,
                   queue_wait_s=(started - (db.get_job(c, job_id).get("enqueued_at") or started)))
     task = load_task(task_name)
     raw = spawn_runner(d, {"job_id": job_id, "kind": "baseline", "task": task_name, "mode": "baseline",
-                           "bandwidth": not bandwidth_is_fresh(c)},
+                           "bandwidth": force_bandwidth or not bandwidth_is_fresh(c)},
                        config.JOB_TIMEOUT_S["baseline"])
     fin_t = time.time()
     if raw.get("status") == "ok":

@@ -48,7 +48,7 @@ def run_baseline_job(c, run_id: str, task: str) -> dict:
     job_id = db.insert_new_job(c, {"kind": "baseline", "task": task, "mode": "baseline", "run_id": run_id,
                                    "agent_id": "calibration", "submitted_at": now, "enqueued_at": now,
                                    "status": "queued", "judge_manifest_sha": integrity.manifest_sha()})
-    raw = jobs.execute_baseline(c, job_id, task)
+    raw = jobs.execute_baseline(c, job_id, task, force_bandwidth=True)
     j = db.get_job(c, job_id)
     b = raw.get("baselines", [{}])[0]
     ev = b.get("event", {})
