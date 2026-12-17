@@ -4,7 +4,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$PromptFile,
     [string]$Model = "sonnet",
-    [string]$Effort = "high"
+    [string]$Effort = "high",
+    [string]$PermissionMode = "acceptEdits"
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -16,4 +17,5 @@ Set-Location (Join-Path $root "workspaces")
 Write-Host "model=$Model effort=$env:CLAUDE_CODE_EFFORT_LEVEL cwd=$(Get-Location) prompt=$PromptFile ($($prompt.Length) chars)"
 # Windows PowerShell 5.1 drops embedded double quotes from native arguments unless they are escaped.
 $arg = $prompt.Replace('"', '\"')
-& claude --model $Model --permission-mode acceptEdits --allowedTools "Bash(date)" --settings $settings $arg
+Write-Host "permission-mode=$PermissionMode, Claude in Chrome off"
+& claude --model $Model --permission-mode $PermissionMode --no-chrome --allowedTools "Bash(date)" --settings $settings $arg

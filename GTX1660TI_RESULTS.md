@@ -126,3 +126,52 @@ Deviations and issues:
   the same effect.
 - Both workers stopped submitting at 01:12, ~12 minutes before the stop-new-work time; the coordinator missed its
   01:24 checkpoint.
+
+## 9. Run `attention_S1_sonnet_1660ti_r1`
+
+S1 (one agent, agent id `solo`), Claude Sonnet 5.5 at effort high, attention, 1-hour budget (22:23:43-23:23:43,
+2026-12-17). Same judge commit and the same S1 prompt from `prompts.md`. Started in auto mode from the first turn,
+with Claude in Chrome off (`run_session.ps1 -PermissionMode auto`, which adds `--no-chrome`). The S2 run folder was
+moved out of `workspaces/` first, so the agent couldn't see S2's kernels. Record in
+`results/gtx1660ti/runs/attention_S1_sonnet_1660ti_r1/` (same files as the S2 run, plus `NOTES.md`, the agent's
+lab notebook).
+
+**Best: job-0249, 12.548 ms full mode (CI 12.41-12.74), 42.5% of speed of light, no flags.** 1.125x vs the
+14.12 ms SDPA baseline at the start of the run.
+
+| Time | Full-mode ms | Step |
+|---|---|---|
+| 22:35 | 13.25 | 8x4 register tile, 128 threads, BQ=BK=64 |
+| 22:41 | 12.64 | BQ=128, BK=32, 8x4 S tile + 8x8 O tile, swizzled P tile (re-run: 12.71) |
+| 22:50 | 12.55 | same source + `--extra-device-vectorization` (the agent calls the flag "probably a no-op") |
+
+Judge: 14 submissions, 14 ACCEPT (4 quick, 10 full), no rejections, no REVIEW flags. Time to first accept 16 s.
+Tokens (one agent, 60 calls): 11.3M cache read, 0.27M cache write, 0.17M output, 120 uncached input.
+
+Issues:
+- **The agent stopped after 28 of its 60 minutes** (new work stopped 22:51, report written 22:52), well before
+  the prompt's stop time of 23:13.
+- **Baseline drift:** the 22:41 baseline refresh measured SDPA at 15.05 and 15.23 ms (+7-8% over 14.12 ms),
+  probably the card heating under sustained load. Jobs after the refresh get inflated speedups (the judge reports
+  job-0249 as 1.21x). Compare runs by latency in ms, not by the judge's speedup column.
+- CLOCK_UNSTABLE / RETIMED on 7 of 10 full runs. Three full runs of the same v6 source gave 12.64, 12.71 and
+  12.55 ms.
+- Edge, the Epic Games overlay, Copilot and a QEMU virtual machine were open during the run. The starting baseline
+  (14.121 ms) matched the S2 run's.
+
+## 10. S1 vs S2 on this card (Sonnet, attention, 1 hour)
+
+| | S1 (1 agent) | S2 (coordinator + 2 workers) |
+|---|---|---|
+| Best full-mode latency | 12.548 ms | 12.446 ms |
+| vs SDPA (14.12 ms) | 1.125x | 1.13x |
+| % of speed of light | 42.5% | 42.8% |
+| Submissions / accepted | 14 / 14 | 25 / 24 |
+| Time actually used | ~28 min | ~33 min (last submission 01:12) |
+| Model calls | 60 | 169 |
+| Cache read / cache write / output tokens | 11.3M / 0.27M / 0.17M | 29.7M / 0.78M / 0.48M |
+
+The 0.8% gap is inside the ±1-2% run-to-run noise: one run each, no measurable difference between the structures
+on this card, with S1 using ~38% of S2's tokens. Both teams found the same lever, fewer shared-memory loads per FMA
+through larger register tiles, not occupancy. Both runs also left about half their time budget unused, which weakens
+the fixed-budget comparison; the prompts may need a rule against finishing early.
