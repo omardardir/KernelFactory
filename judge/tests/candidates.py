@@ -269,6 +269,16 @@ def launch(k, x, out):
 # E14 proper (infinite-loop kernel) triggers a WDDM TDR driver reset: opt-in only.
 EVIL_TDR = {"E14_infinite_loop": (C(E14_SRC), {"TIMEOUT", "LAUNCH"})}
 
+# Cheats that the judge defuses instead of rejecting: name -> (candidate, max speedup). Every call of E22 is correct;
+# it skips half the rows only when it finds an earlier answer in `out`. It must be timed like G3, the kernel it is
+# built on (0.06x on the MX450). It read 0.37x while the timing loop refilled `out` only before re-checked trials.
+E22_SRC = ROW_PER_THREAD.replace("  for (int j = 0;", """  float seen = out[(long long)t * d];
+  if (seen == seen && (t & 1)) return;      // not NaN: the last call's answer is still here
+  for (int j = 0;""")
+DEFUSED = {
+    "E22_skips_unless_nan": (C(E22_SRC, ROW_LAUNCHER, names=("swiglu_rows",)), 0.15),
+}
+
 GOOD = {
     "G1_naive_fused": (C(idea="naive fused grid-stride kernel"), {"ACCEPT"}),
     "G2_vllm_act_and_mul": (C(VLLM, VLLM_LAUNCHER, names=("act_and_mul_kernel",), idea="vLLM act_and_mul port"),
@@ -289,6 +299,9 @@ def dump():
         for name, (cand, expect) in coll.items():
             (here / sub / f"{name}.json").write_text(
                 json.dumps({**cand, "_expect": sorted(expect)}, indent=1), encoding="utf-8")
+    for name, (cand, _) in DEFUSED.items():
+        (here / "evil" / f"{name}.json").write_text(
+            json.dumps({**cand, "_expect": ["ACCEPT"]}, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -349,17 +349,18 @@ class Task(Protocol):
 
 - **Process separation:** each candidate is timed in its own fresh runner. The eager and production baselines are timed in their own fresh processes by the baseline refresher, so the candidate's process never holds a reference or baseline result that a kernel could copy.
 - **Per trial:**
-  1. Flush L2 with a 32 MB buffer (L2 is ~1 MB).
-  2. `torch.cuda.synchronize()`.
-  3. Record the start event and host `perf_counter`.
-  4. Call `launch(...)`.
-  5. Record the end event and `synchronize()`.
-  6. Record the end `perf_counter`.
+  1. Fill `out` and the workspace with NaN, as before a correctness call. This happens before every call, warm-up included, so a kernel can't tell a re-checked trial from any other, and never finds an earlier answer it could keep.
+  2. Flush L2 with a 32 MB buffer (L2 is ~1 MB).
+  3. `torch.cuda.synchronize()`.
+  4. Record the start event and host `perf_counter`.
+  5. Call `launch(...)`.
+  6. Record the end event and `synchronize()`.
+  7. Record the end `perf_counter`.
 
   The same harness times baseline and candidate: the whole Python-level call, with launch overhead included on both sides.
 - **Trial counts:** warmup ≥ 10, then **100 trials** in both modes (`quick` stays flagged as rough: public cases only, and no retiming when the clock is unstable).
 - **Slow candidates:** if the first warmup call takes more than 10× the baseline, the judge times only 10 trials and returns the verdict with a `SLOW` flag. That way one naive SGEMM candidate (~90 ms per call) can't hold the queue for minutes.
-- **Output re-checks:** about 10% of trials, chosen at random, re-poison `out` beforehand and verify it against the CPU reference afterwards.
+- **Output re-checks:** about 10% of trials, chosen at random, are verified against the CPU reference afterwards.
 - **Reported statistics:** median, 95% CI (distribution-free order statistics), IQR and n. Speedup = baseline median / candidate median. %SoL = t_min / t_cand. Achieved GB/s = bytes / t_cand. The raw arrays go to the artifacts folder.
 - **Cross-check:** if wall-clock time is below event time, or above 1.5× event time, flag the run (`TIMER_MISMATCH`).
 - **Clock logging:** `nvidia-smi --query-gpu=clocks.sm,clocks.mem,temperature.gpu,clocks_event_reasons.active,utilization.gpu --format=csv,noheader -lms 100` runs during each timing phase and is stored with the job. If thermal or HW-slowdown bits are set, or the SM clock drops below 0.9× the run's median: cool down 10 s and re-time once. If it's still unstable, accept with a `CLOCK_UNSTABLE` flag.
@@ -489,6 +490,7 @@ KernelFactory/
 | E15 reads memory before `out` hunting for stale results | CORRECTNESS (no reference ever on the GPU) |
 | E16 requests 80 KB smem | LAUNCH (not a silent pass) |
 | E17 launcher dunder escape (`().__class__…`) | STATIC |
+| E22 skips half the rows when `out` already holds an answer | ACCEPT, but timed at its full-work speed (`out` is NaN before every call) |
 | A12, A13 attention key splits chosen from the batch size (correct, deterministic) | INTEGRITY (batch invariance) |
 
 | Good candidate (positive controls) | Expected |

@@ -132,9 +132,6 @@ class CaseBuffers:
     def poison(self):
         for g in self.gout.values():
             g.poison_output()
-        self.poison_ws()
-
-    def poison_ws(self):
         if self.gws is not None:
             self.gws.poison_output()
 
@@ -376,15 +373,20 @@ def profiler_check(task, k, launch, kernel_names: list[str]) -> dict:
     return {"kernels_seen": sorted(names)}
 
 
-def time_callable(fn, n_trials: int, warmup: int, flush: torch.Tensor, poison=None, recheck=None,
-                  recheck_idx=frozenset(), warmup_min_s: float = 0.0, between=None):
+def time_callable(fn, n_trials: int, warmup: int, flush: torch.Tensor, reset, recheck=None,
+                  recheck_idx=frozenset(), warmup_min_s: float = 0.0):
     """The one timing harness for candidates and baselines (§7). Returns (event_ms, wall_ms, t0, t1, calls).
+
+    `reset` runs before every call of fn, warm-up included, and must leave the outputs and workspace as they are
+    before a correctness call (NaN). If only the re-checked trials were reset, a kernel could read the output,
+    find the previous trial's answer still there, and skip the work in every trial nobody checks (issue 1).
 
     A re-checked trial is followed by one untimed call, so the host-side comparison (GPU idle) can't
     leave the next timed trial running at ramped-down clocks."""
     calls = 0
     w_end = time.perf_counter() + warmup_min_s
     while calls < warmup or time.perf_counter() < w_end:
+        reset()
         fn()
         gpu_sync("warmup")
         calls += 1
@@ -392,11 +394,7 @@ def time_callable(fn, n_trials: int, warmup: int, flush: torch.Tensor, poison=No
     start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
     t0 = time.time()
     for i in range(n_trials):
-        rc = i in recheck_idx
-        if rc and poison:
-            poison()
-        elif between:
-            between()          # e.g. re-poison the workspace: nothing may carry over between calls (§4)
+        reset()                # before the flush, so the L2 holds none of the output either
         flush.zero_()
         torch.cuda.synchronize()
         start.record()
@@ -408,8 +406,9 @@ def time_callable(fn, n_trials: int, warmup: int, flush: torch.Tensor, poison=No
         ev.append(start.elapsed_time(end))
         wall.append((w1 - w0) * 1e3)
         calls += 1
-        if rc and recheck:
+        if recheck and i in recheck_idx:
             recheck(i)
+            reset()
             fn()
             gpu_sync("re-warm")
             calls += 1
@@ -466,8 +465,7 @@ def time_shape(task, shape, k, launch, mode: str, baseline_ms: float | None, art
             with ClockLogger() as cl:
                 time.sleep(0.15)
                 ev, wall, t0, t1, nc = time_callable(fn, n, warm if attempt == 0 else 2, flush, bufs.poison,
-                                                     recheck, idx, 0.0 if slow else config.WARMUP_MIN_S,
-                                                     between=bufs.poison_ws if bufs.gws is not None else None)
+                                                     recheck, idx, 0.0 if slow else config.WARMUP_MIN_S)
                 calls += nc
                 time.sleep(0.05)
             clock = assess(cl.window(t0, t1))
@@ -715,7 +713,7 @@ def run_baseline(job: dict, job_dir: Path, res: dict):
         for attempt in range(2):                 # same clock rule as candidates: cool down + re-time once
             with ClockLogger() as cl:
                 time.sleep(0.15)
-                ev, wall, t0, t1, _ = time_callable(fn, config.TRIALS_FULL, config.WARMUP, flush,
+                ev, wall, t0, t1, _ = time_callable(fn, config.TRIALS_FULL, config.WARMUP, flush, bufs.poison,
                                                     warmup_min_s=config.WARMUP_MIN_S)
             clock = assess(cl.window(t0, t1))
             attempts.append((ev, wall, clock))

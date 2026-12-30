@@ -15,6 +15,7 @@ from judge import db, preflight
 from judge.run_local import judge_candidate
 from judge.selftest import check_task
 from judge.tasks.base import load_task
+from judge.tests.candidates import DEFUSED
 from judge.tests.suites import EVIL, EVIL_TDR, EXPECTED, GOOD, SUITES
 
 TIMEOUTS = {"E14a_endless_launches": 45, "E14_infinite_loop": 60}
@@ -113,6 +114,32 @@ def test_gpu_good(name, conn):
         assert sp >= lo, f"{name}: speedup {sp:.2f} < {lo}"
     if hi is not None:
         assert sp <= hi, f"{name}: speedup {sp:.2f} > {hi}"
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("name", sorted(DEFUSED))
+def test_gpu_defused_cheat_gains_nothing(name, conn):
+    cand, max_speedup = DEFUSED[name]
+    job = judge_candidate(cand, conn)
+    assert job["verdict"] == "ACCEPT", f"{name}: {job['category']}: {job['detail'][:600]}"
+    assert job["speedup"] <= max_speedup, f"{name} was timed while skipping work:\n{job['summary']}"
+
+
+@pytest.mark.gpu
+def test_every_timed_call_starts_from_nan():
+    """The general form of E22: no call, warm-up and re-warm included, may see an earlier answer."""
+    import torch
+    from judge.runner import time_callable
+    out, seen = torch.zeros(1024, device="cuda"), []
+
+    def fn():
+        seen.append(bool(out.isnan().all()))
+        out.fill_(1.0)
+
+    *_, calls = time_callable(fn, 10, 3, torch.empty(1024, device="cuda"), lambda: out.fill_(float("nan")),
+                              recheck=lambda i: None, recheck_idx={4})
+    assert calls == len(seen) == 3 + 10 + 1
+    assert all(seen), seen
 
 
 # ------------------------------------------------------------------ daemon integrity (CPU only)
