@@ -37,7 +37,7 @@ with Q, K, V and O of shape `[B, H, N, d]`. The baseline is PyTorch's
 - Software: the same repo commit, Python 3.13, `torch==2.13.0+cu130`, `numpy==2.5.3`, `mcp==2.0.0`.
   The baseline's speed depends on the torch version, so don't upgrade.
 - The agent setup: `workspaces/.claude/settings.json` (permission denies), `workspaces/CLAUDE.md`, the
-  prompts in `prompts.md`, the model and the time budget.
+  agent prompts (kept outside this repo), the model and the time budget.
 
 If calibration shows that one of these values doesn't work on your GPU, report it instead of changing it.
 
@@ -183,4 +183,5 @@ All bad candidates must still be rejected and all good ones accepted. Calibratio
    error vs FP64, your `t_min` and REVIEW cap, and the speedups of the 4 good controls.
 6. Anything that surprised you: throttling, a clock that never reaches max boost, timings that jump
    between runs.
-7. The filled-in `{{GPU_SPECS}}` block for `prompts.md`, using your measured numbers (template in that file).
+7. The filled-in `{{GPU_SPECS}}` block for the agent prompts, using your measured numbers (the template is in
+   the prompts file, which is kept outside this repo).

@@ -32,6 +32,9 @@ This is exactly `torch.nn.functional.scaled_dot_product_attention(Q, K, V, is_ca
   the scores are large). Honest FP32 kernels, including `--use_fast_math`, online softmax and split-K/V, sit far
   below this. Reduced precision does not pass: TF32-level rounding (10 mantissa bits) fails by 10x or more.
 - Determinism is required: two identical calls must give bitwise-identical output.
+- Batch invariance is required: a sequence's output must not depend on how many sequences share the call. The judge
+  (full mode) runs one fixed input at batch sizes `B` = 1, 2, 4 and 8 and compares the outputs bit for bit, so don't
+  choose tile sizes, key splits or anything else that changes the order of floating-point operations from `B`.
 
 ## What you submit (MCP tool `submit`)
 

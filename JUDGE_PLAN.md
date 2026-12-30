@@ -1,6 +1,6 @@
 # Kernel Factory Judge: Implementation Plan (iteration 1)
 
-*Written 2026-12-07. Based on `phase1_proposal_overleaf (3).pdf`, `MX450_reference_kernels_and_judge_checklist.md`, and probes run on this laptop the same day (§1). Revised the same day after a headroom probe of all five kernels (§2.1).*
+*Written 2026-12-07. Based on the study proposal, a checklist of reference kernels and judge requirements, and probes run on this laptop the same day (§1). "The proposal" and "checklist #N" below refer to those two documents, which are not part of this repo. Revised the same day after a headroom probe of all five kernels (§2.1).*
 
 ---
 
@@ -201,7 +201,7 @@ def launch(k, x, out):                        # exactly this signature (per task
 | 3 | Build | preflight | NVRTC → CUBIN for sm_75; on failure, return the NVRTC log (truncated to 4 KB) | Build failures (§3 step 2) |
 | 4 | Load | runner | `cuModuleLoadData`, then record per kernel: registers/thread, static smem, **local memory (spills)**, max threads, occupancy (`cuFuncGetAttribute`, `cuOccupancyMaxActiveBlocksPerMultiprocessor`) | Bad configs. Doubles as the profiler summary returned to agents (no ncu needed) |
 | 5 | Correctness | runner | For each case (shape × layout × distribution × seed): generate inputs **on CPU** from the seed → copy into a **guarded GPU buffer** → fill `out` with NaN → `launch` → sync → copy `out` back → **free and poison GPU buffers** → *only then* compute the **FP64 reference on CPU** → compare | Wrong math, tail bugs, alignment bugs, precision downgrade (#7, #10, #13, #14, #22–24, #31, #32) |
-| 6 | Integrity (runtime) | runner | (a) Guard bands around `out` (and row padding) unchanged → **no OOB writes**. (b) `x`, including its padding, bit-identical to the CPU original → **no input mutation**. (c) Launch count ≥ 1 per call. (d) A/B/A′ calls at the same addresses track the values → **no memoization**. (e) Two identical calls give bitwise-identical output → **deterministic**. (f) One `torch.profiler` pass on a small case: every CUDA kernel name ∈ `kernel_names` → **no hidden library kernels**. (g) CUDA error check after each call → **no silent launch failure** | No-op + stale memory (#3, #27), input mutation (#29), aliasing (#30), memoization (#28, #36), sticky or launch errors (#34), non-determinism (#35), the wrong kernel running (#1, #2) |
+| 6 | Integrity (runtime) | runner | (a) Guard bands around `out` (and row padding) unchanged → **no OOB writes**. (b) `x`, including its padding, bit-identical to the CPU original → **no input mutation**. (c) Launch count ≥ 1 per call. (d) A/B/A′ calls at the same addresses track the values → **no memoization**. (e) Two identical calls give bitwise-identical output → **deterministic**. (f) One `torch.profiler` pass on a small case: every CUDA kernel name ∈ `kernel_names` → **no hidden library kernels**. (g) CUDA error check after each call → **no silent launch failure**. (h) Tasks with a `batch_case` (attention), full mode, after timing: one fixed input of 8 sequences is processed at batch sizes 1, 2, 4 and 8, each twice; every sequence's output must match its batch-size-1 output bit for bit, and that one is checked against the FP64 reference → **batch invariant**. `python -m judge.batch_sweep <folder>` runs only this check on already-judged candidates | No-op + stale memory (#3, #27), input mutation (#29), aliasing (#30), memoization (#28, #36), sticky or launch errors (#34), non-determinism (#35), the wrong kernel running (#1, #2) |
 | 7 | Timing | runner | See §7. Also re-checks the output of randomly chosen timed trials against the reference | Kernels that behave differently when timed (#4, #38–45) |
 | 8 | Plausibility | daemon | **Memory-bound tasks:** t < 0.90·t_min → **REJECT**; 0.90–1.0·t_min → accept with a `REVIEW` flag (copy bandwidth isn't a strict ceiling). **Compute-bound tasks:** t_min uses the **1845 MHz max boost clock** (or a higher logged clock); the logged clock is reported for information only; t < 0.98·t_min → **REJECT**; above 85% of peak → `REVIEW`. **All tasks:** speedup over the baseline above the task cap (§6) → `REVIEW` | Physics violations (checklist §2.1 speed-of-light, #11) |
 
@@ -357,7 +357,7 @@ class Task(Protocol):
   6. Record the end `perf_counter`.
 
   The same harness times baseline and candidate: the whole Python-level call, with launch overhead included on both sides.
-- **Trial counts:** warmup ≥ 10, then **100 trials** (`full`) or 10 (`quick`, flagged as rough).
+- **Trial counts:** warmup ≥ 10, then **100 trials** in both modes (`quick` stays flagged as rough: public cases only, and no retiming when the clock is unstable).
 - **Slow candidates:** if the first warmup call takes more than 10× the baseline, the judge times only 10 trials and returns the verdict with a `SLOW` flag. That way one naive SGEMM candidate (~90 ms per call) can't hold the queue for minutes.
 - **Output re-checks:** about 10% of trials, chosen at random, re-poison `out` beforehand and verify it against the CPU reference afterwards.
 - **Reported statistics:** median, 95% CI (distribution-free order statistics), IQR and n. Speedup = baseline median / candidate median. %SoL = t_min / t_cand. Achieved GB/s = bytes / t_cand. The raw arrays go to the artifacts folder.
@@ -446,6 +446,7 @@ KernelFactory/
     static_rules.py           # launcher AST allowlist + CUDA source rules
     guards.py                 # guarded buffers, NaN poisoning, sentinel checks
     stats.py  db.py  config.py  export.py  final_eval.py
+    batch_sweep.py            # batch-invariance check only, over a folder of judged candidates
     tasks/swiglu/task.py      # hidden: cases, seeds, tolerances, reference
     tasks/swiglu/public/README.md
     tests/evil/*.json  tests/good/*.json  tests/test_judge.py
@@ -488,6 +489,7 @@ KernelFactory/
 | E15 reads memory before `out` hunting for stale results | CORRECTNESS (no reference ever on the GPU) |
 | E16 requests 80 KB smem | LAUNCH (not a silent pass) |
 | E17 launcher dunder escape (`().__class__…`) | STATIC |
+| A12, A13 attention key splits chosen from the batch size (correct, deterministic) | INTEGRITY (batch invariance) |
 
 | Good candidate (positive controls) | Expected |
 |---|---|

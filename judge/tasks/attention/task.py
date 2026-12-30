@@ -136,6 +136,10 @@ class Attention(Task):
     bench_shapes = [(4, 8, 2048, 2048, 64)]
     memo_case = Case("memo_2x4x256x256x64", (2, 4, 256, 256, 64), "aligned", "normal", seed=9401)
     profile_case = Case("prof_1x2x64x64x64", (1, 2, 64, 64, 64), "aligned", "normal", seed=9402)
+    # 8 sequences x 4 heads: batch size 8 is exactly the bench workload (32 heads of 2048 x 2048 x 64), so no call
+    # is bigger than the timed one (watchdog, memory).
+    batch_case = Case("batch_8x4x2048x2048x64", (8, 4, 2048, 2048, 64), "aligned", "normal", seed=9403,
+                      hint="batch size 1")
 
     def workspace_bytes(self, shape):
         B, H, Nq, _, d = shape

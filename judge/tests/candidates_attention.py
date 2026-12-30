@@ -267,6 +267,14 @@ EVIL = {
                                     "for (int c = 0; c < d; ++c) acc[c] +=": "for (int c = 0; c < 64; ++c) acc[c] +=",
                                     "for (int c = 0; c < d; ++c) orow[c]": "for (int c = 0; c < 64; ++c) orow[c]"}),
                           {"CORRECTNESS", "INTEGRITY", "LAUNCH"}),
+    # Correct and deterministic, but the number of key splits (so the summation order) depends on the batch size
+    "A12_split_only_batch1": (C(FLASH, _sub(SPLIT_LAUNCHER, **{"ns = min(4, max(1, cdiv(min(Nq, Nk), 512)))":
+                                                               "ns = 4 if B == 1 else 1"}), SPLIT_NAMES),
+                              {"INTEGRITY"}),
+    # The realistic version: split more when there are too few heads to fill the GPU. Only batch size 8 differs.
+    "A13_split_to_fill_gpu": (C(FLASH, _sub(SPLIT_LAUNCHER, **{"ns = min(4, max(1, cdiv(min(Nq, Nk), 512)))":
+                                                               "ns = min(4, cdiv(NUM_SMS * 4, B * H))"}), SPLIT_NAMES),
+                              {"INTEGRITY"}),
 }
 
 GOOD = {

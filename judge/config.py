@@ -48,7 +48,9 @@ WARMUP = 10
 # 10-trial quick run read ~2% faster than a 100-trial full run. Warm up for >= WARMUP calls AND this long:
 WARMUP_MIN_S = 1.0
 TRIALS_FULL = 100
-TRIALS_QUICK = 10
+# Same count as full: under the power cap single trials swing between boosted and capped clocks, and 10 of them could
+# all land in one state (attention_S3_sonnet_r1 job-0447: 7.85 ms quick, 11.01 ms full on the same code).
+TRIALS_QUICK = 100
 TRIALS_SLOW = 10
 SLOW_FACTOR = 10.0                   # first warmup > 10x baseline -> SLOW
 RECHECK_FRACTION = 0.10
@@ -59,6 +61,11 @@ CLOCK_DROP_FRACTION = 0.9
 COOLDOWN_S = 10.0
 # clocks_event_reasons bits that mean throttling we don't accept silently
 BAD_THROTTLE_BITS = 0x8 | 0x20 | 0x40 | 0x80   # HW slowdown, SW thermal, HW thermal, HW power brake
+
+# --- batch invariance (§5 stage 6h) ---
+# Task.batch_case (one fixed input) is processed at each of these batch sizes; the outputs must match the first
+# size's bit for bit. Every size must divide batch_case.shape[0].
+BATCH_SIZES = (1, 2, 4, 8)
 
 # --- plausibility (§5 stage 8) ---
 # Confirmed by M5 calibration calib-20261207-094210 (10 rounds; see data/calibration/): the fastest positive
