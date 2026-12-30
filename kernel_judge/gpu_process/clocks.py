@@ -6,7 +6,8 @@ import threading
 import time
 from datetime import datetime
 
-from kernel_judge import config, gpu
+from kernel_judge import config, gpu, platforms
+from kernel_judge.interfaces import ClockMonitor
 
 FIELDS = "timestamp,clocks.sm,clocks.mem,temperature.gpu,clocks_event_reasons.active,utilization.gpu"
 
@@ -19,27 +20,26 @@ def _num(s):
         return None
 
 
-class ClockLogger:
+class NvidiaSmiMonitor(ClockMonitor):
     def __init__(self, interval_ms: int = config.CLOCK_SAMPLE_MS):
+        super().__init__()
         self.interval_ms = interval_ms
-        self.samples: list[dict] = []
         self._proc = None
         self._thread = None
 
-    def __enter__(self):
+    def start(self):
         uuid = gpu.active().uuid
         try:
             self._proc = subprocess.Popen(
                 ["nvidia-smi", *(["-i", uuid] if uuid else []), f"--query-gpu={FIELDS}", "--format=csv,noheader,nounits",
                  f"-lms", str(self.interval_ms)],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                **platforms.current().popen_options())
         except OSError:
             self._proc = None
-            return self
+            return
         self._thread = threading.Thread(target=self._read, daemon=True)
         self._thread.start()
-        return self
 
     def _read(self):
         for line in self._proc.stdout:
@@ -54,7 +54,7 @@ class ClockLogger:
                                  "temp": _num(parts[3]), "reasons": _num(parts[4]),
                                  "util": _num(parts[5])})
 
-    def __exit__(self, *exc):
+    def stop(self):
         if self._proc:
             self._proc.terminate()
             try:
@@ -63,9 +63,6 @@ class ClockLogger:
                 self._proc.kill()
         if self._thread:
             self._thread.join(timeout=2)
-
-    def window(self, t0: float, t1: float) -> list[dict]:
-        return [s for s in self.samples if t0 <= s["t"] <= t1]
 
 
 def same_mem_clock(a: float, b: float) -> bool:

@@ -1,4 +1,4 @@
-"""ctypes binding to the NVRTC DLL bundled in torch/lib. Produces a CUBIN for the GPU in use.
+"""ctypes binding to the NVRTC library bundled with torch. Produces a CUBIN for the GPU in use.
 
 Needs no CUDA toolkit, no CUDA context and no `import torch` (we only locate the wheel),
 so it runs in the CPU-only preflight workers.
@@ -7,11 +7,10 @@ from __future__ import annotations
 
 import ctypes
 import importlib.util
-import os
-from dataclasses import dataclass, field
 from pathlib import Path
 
-from kernel_judge import gpu
+from kernel_judge import gpu, platforms
+from kernel_judge.interfaces import Compiler, CompileResult
 
 _lib = None
 
@@ -27,9 +26,7 @@ def _load():
     global _lib
     if _lib is not None:
         return _lib
-    libdir = torch_lib_dir()
-    os.add_dll_directory(str(libdir))           # nvrtc-builtins64_130.dll lives next to it
-    lib = ctypes.CDLL(str(libdir / "nvrtc64_130_0.dll"))
+    lib = platforms.current().load_nvrtc(torch_lib_dir())
     P = ctypes.c_void_p
     lib.nvrtcGetErrorString.restype = ctypes.c_char_p
     lib.nvrtcGetErrorString.argtypes = [ctypes.c_int]
@@ -55,18 +52,9 @@ def version() -> tuple[int, int]:
     return a.value, b.value
 
 
-@dataclass
-class CompileResult:
-    ok: bool
-    cubin: bytes = b""
-    log: str = ""
-    lowered_names: dict[str, str] = field(default_factory=dict)   # kernel name -> symbol in the CUBIN
-    error: str = ""
-
-
 def compile_cuda(source: str, kernel_names: list[str], options: list[str] | None = None,
                  program_name: str = "candidate.cu") -> CompileResult:
-    """Compile `source` to a CUBIN for the GPU in use. `options` must already be allowlisted (static_rules)."""
+    """Compile `source` to a CUBIN for the GPU in use. `options` must already be allowlisted (source_rules)."""
     lib = _load()
     prog = ctypes.c_void_p()
     rc = lib.nvrtcCreateProgram(ctypes.byref(prog), source.encode(), program_name.encode(), 0, None, None)
@@ -99,3 +87,8 @@ def compile_cuda(source: str, kernel_names: list[str], options: list[str] | None
         return CompileResult(True, cubin=cub.raw[: n.value], log=log, lowered_names=lowered)
     finally:
         lib.nvrtcDestroyProgram(ctypes.byref(prog))
+
+
+class NvrtcCompiler(Compiler):
+    def compile(self, source: str, kernel_names: list[str], options: list[str]) -> CompileResult:
+        return compile_cuda(source, kernel_names, options)

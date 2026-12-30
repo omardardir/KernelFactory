@@ -6,9 +6,9 @@ import re
 
 import pytest
 
-from kernel_judge import gpu, integrity, jobs, verdicts as verdict
+from kernel_judge import gpu, integrity, jobs, verdicts as verdict, settings
 from kernel_judge.preflight import nvrtc
-from kernel_judge.storage import sqlite as db
+from kernel_judge.storage.sqlite import SqliteStore
 from kernel_judge.tasks.base import available_tasks, load_task
 
 MX450 = {"name": "NVIDIA GeForce MX450", "arch": "sm_75", "num_sms": 14, "cores": 896, "max_sm_clock_mhz": 2100.0,
@@ -47,7 +47,7 @@ def test_profile_is_picked_by_name(monkeypatch):
     g = gpu.resolve()
     assert not g.calibrated and (g.arch, g.num_sms, g.copy_bw_gbs) == ("sm_120", 70, 896.0)
     monkeypatch.setattr(gpu, "detect", lambda: None)
-    with pytest.raises(RuntimeError, match="no CUDA GPU"):
+    with pytest.raises(settings.SettingsError, match="no CUDA GPU"):
         gpu.resolve()
 
 
@@ -118,12 +118,12 @@ def test_uncalibrated_verdicts_say_so_and_use_paper_limits(big):
 
 
 def test_references_are_kept_per_gpu(tmp_path, mx450):
-    c, t, key = db.connect(tmp_path / "two.db"), load_task("softmax"), "1024x32768"
-    db.add_baseline(c, "job-1", t.name, key, {"median": 11.0, "ci_lo": 11.0, "ci_hi": 11.0}, 1.0, {})
-    db.add_bandwidth(c, "job-1", 48.0, 1.0, 51.0, 3500.0)
-    assert db.latest_baseline(c, t.name, key)["median_ms"] == 11.0 and jobs.current_bw(c, t) == 48.0
+    c, t, key = SqliteStore(tmp_path / "two.db"), load_task("softmax"), "1024x32768"
+    c.add_baseline("job-1", t.name, key, {"median": 11.0, "ci_lo": 11.0, "ci_hi": 11.0}, 1.0, {})
+    c.add_bandwidth("job-1", 48.0, 1.0, 51.0, 3500.0)
+    assert c.latest_baseline(t.name, key)["median_ms"] == 11.0 and jobs.current_bw(c, t) == 48.0
     with gpu.using(gpu.combine(BIG, None)):
-        assert db.latest_baseline(c, t.name, key) is None and jobs.current_bw(c, t) == 896.0
+        assert c.latest_baseline(t.name, key) is None and jobs.current_bw(c, t) == 896.0
 
 
 def test_runner_is_pinned_to_the_judges_gpu(tmp_path, monkeypatch, big):
@@ -151,6 +151,6 @@ def test_old_databases_gain_the_gpu_column(tmp_path):
     c.execute("CREATE TABLE bandwidth_probes (id INTEGER PRIMARY KEY, job_id TEXT, gbs REAL, measured_at REAL)")
     c.commit()
     c.close()
-    new = db.connect(p)
-    db.add_bandwidth(new, "job-1", 48.0, 1.0, 51.0, 3500.0)
-    assert db.latest_bandwidth(new)["gpu"] == gpu.active().name
+    new = SqliteStore(p)
+    new.add_bandwidth("job-1", 48.0, 1.0, 51.0, 3500.0)
+    assert new.latest_bandwidth()["gpu"] == gpu.active().name

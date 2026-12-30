@@ -11,7 +11,7 @@ from dataclasses import replace
 
 import torch
 
-from kernel_judge.gpu_process.runner import compare, to64
+from kernel_judge.gpu_process.buffers import compare, to64
 from kernel_judge.tasks.base import load_task
 
 MAX_ELEMS = 1 << 24          # skip the trivially-expensive full-size cases' dummy checks above this

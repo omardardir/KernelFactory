@@ -1,38 +1,15 @@
-"""Judge one candidate locally, without the daemon:  kernel-judge run cand.json [--mode quick]
+"""Judge one candidate without the server:  kernel-judge run cand.json [--mode quick]
 
-Same path as the daemon (preflight -> fresh runner -> finalize), recorded in data/judge.db.
+Same path as the server, recorded in the same data folder. Exit code: 0 accepted, 1 rejected.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import sys
-import time
 
-from kernel_judge import integrity, jobs, preflight
-from kernel_judge.storage import sqlite as db
-
-
-def ensure_baseline(c, task_name: str, force=False):
-    if not force and jobs.baseline_is_fresh(c, task_name):
-        return
-    print("[run_local] timing baseline ...", file=sys.stderr)
-    job_id = jobs.measure_baseline(c, task_name)
-    print(db.get_job(c, job_id)["summary"], file=sys.stderr)
-
-
-def judge_candidate(cand: dict, c=None, timeout_s: float | None = None) -> dict:
-    c = c or db.connect()
-    cand = preflight.normalize(cand)
-    submitted = time.time()
-    pre = preflight.run(cand)
-    job_id, row = jobs.record_preflight(c, cand, pre, submitted_at=submitted,
-                                        manifest_sha=integrity.manifest_sha(), source_sha=preflight.source_sha(cand))
-    if not pre["ok"]:
-        return db.get_job(c, job_id)
-    ensure_baseline(c, cand["task"])
-    db.update_job(c, job_id, status="queued", enqueued_at=time.time(), queue_len_at_enqueue=0)
-    return jobs.execute_candidate(c, job_id, timeout_s)
+from kernel_judge.candidate import Candidate
+from kernel_judge.judge import Judge
 
 
 def main(argv=None):
@@ -43,20 +20,18 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true", help="print the full job row as JSON")
     ap.add_argument("--timeout", type=float, help="runner timeout in seconds")
     a = ap.parse_args(argv)
-    with open(a.candidate, encoding="utf-8") as f:
-        cand = json.load(f)
-    cand.setdefault("run_id", a.run_id)
-    cand.setdefault("agent_id", "local")
-    if a.mode:
-        cand["mode"] = a.mode
-    job = judge_candidate(cand, timeout_s=a.timeout)
+    cand = Candidate.load(a.candidate)
+    cand.run_id, cand.agent_id = cand.run_id or a.run_id, cand.agent_id or "local"
+    cand.mode = a.mode or cand.mode
+    with Judge() as judge:
+        v = judge.run(cand, timeout_s=a.timeout)
     if a.json:
-        print(json.dumps(job, indent=1, default=str))
+        print(json.dumps(v.job, indent=1, default=str))
     else:
-        print(job["summary"])
-        if job.get("verdict") == "REJECT" and job.get("detail") and job["detail"] != job.get("public_detail"):
-            print("\n[full detail, judge-side only]\n" + job["detail"][:3000])
-    return 0 if job.get("verdict") == "ACCEPT" else 1
+        print(v.summary)
+        if not v.accepted and v.detail and v.detail != v.job["public_detail"]:
+            print("\n[full detail, judge-side only]\n" + v.detail[:3000])
+    return 0 if v.accepted else 1
 
 
 if __name__ == "__main__":

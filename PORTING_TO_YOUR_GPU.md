@@ -33,7 +33,7 @@ mix. Two cards of the same model do share baselines.
 .venv\Scripts\kernel-judge.exe gpu --write my_gpu.toml
 ```
 
-Use it by pointing `KF_GPU_PROFILE` at the file. If you put the file in `kernel_judge/gpus/` instead, the judge picks it
+Use it by pointing `KF_GPU_PROFILE` at the file, or by setting `gpu_profile` in `kernel_judge.toml`. If you put the file in `kernel_judge/gpus/` instead, the judge picks it
 automatically for every card named in its `match` list.
 
 ```powershell

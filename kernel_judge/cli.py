@@ -29,7 +29,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     module = importlib.import_module(f"kernel_judge.{COMMANDS[argv[0]][0]}")
     sys.argv[0] = f"kernel-judge {argv[0]}"           # the name argparse shows in help and errors
-    return module.main(argv[1:]) or 0
+    from kernel_judge.plugins import PluginError
+    from kernel_judge.settings import SettingsError
+    try:
+        return module.main(argv[1:]) or 0
+    except (PluginError, SettingsError) as e:
+        print(f"kernel-judge: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

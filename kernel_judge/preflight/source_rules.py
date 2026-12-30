@@ -8,7 +8,8 @@ from __future__ import annotations
 import ast
 import re
 
-from kernel_judge import config
+from kernel_judge import config, plugins
+from kernel_judge.interfaces import SourceRule
 
 TENSOR_ATTRS = {"shape"}                                     # plain attribute reads
 TENSOR_METHODS = {"stride", "numel", "storage_offset", "data_ptr", "dim", "is_contiguous", "size"}
@@ -352,6 +353,18 @@ def check_launcher(src: str, signature: tuple[str, ...], kernel_names: list[str]
     ch = _LauncherChecker(signature, kernel_names, constants or set())
     ch.check_module(tree)
     return ch.errs
+
+
+class StandardRules(SourceRule):
+    """What every candidate must obey: the CUDA source rules, compiler options and launcher allowlist."""
+
+    def check(self, candidate: dict, task) -> list[str]:
+        return check_candidate(candidate, task)
+
+
+def check_all(cand: dict, task) -> list[str]:
+    """The standard rules, then the plugged-in ones, which can rely on the candidate being well formed."""
+    return StandardRules().check(cand, task) or [e for rule in plugins.source_rules() for e in rule.check(cand, task)]
 
 
 def check_candidate(cand: dict, task) -> list[str]:

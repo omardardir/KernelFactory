@@ -1,9 +1,10 @@
-"""SHA-256 manifest of the judge code and task definitions (§5 stage 1)."""
+"""SHA-256 manifest of the judge code, task definitions and plug-ins (§5 stage 1)."""
 from __future__ import annotations
 
 import hashlib
 
-from kernel_judge import config, gpu
+from kernel_judge import config, gpu, plugins, settings
+from kernel_judge.tasks.base import task_refs
 
 _EXT = {".py", ".md", ".json", ".toml"}
 _SKIP_DIRS = {"__pycache__", "controls"}
@@ -21,6 +22,9 @@ def manifest() -> dict[str, str]:
     p = gpu.external_profile()              # it sets limits and bench shapes, so it is part of the judge
     if p:
         out[f"gpu profile {p.name}"] = hashlib.sha256(p.read_bytes()).hexdigest()
+    refs = [r for r in task_refs().values() if not r.startswith("kernel_judge.")] + settings.active().plugins()
+    for label, p in plugins.source_files(refs).items():
+        out[label] = hashlib.sha256(p.read_bytes()).hexdigest()
     return out
 
 

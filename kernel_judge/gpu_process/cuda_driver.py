@@ -1,8 +1,10 @@
-"""Minimal ctypes binding to the CUDA driver API (nvcuda.dll). Used only inside runner processes,
+"""Minimal ctypes binding to the CUDA driver API . Used only inside runner processes,
 after torch has created the primary context on this thread."""
 from __future__ import annotations
 
 import ctypes
+
+from kernel_judge import platforms
 
 _cu = None
 
@@ -27,7 +29,7 @@ class CudaError(RuntimeError):
 def lib():
     global _cu
     if _cu is None:
-        _cu = ctypes.WinDLL("nvcuda.dll")
+        _cu = platforms.current().load_cuda_driver()
         P = ctypes.c_void_p
         _cu.cuGetErrorName.argtypes = [ctypes.c_int, ctypes.POINTER(ctypes.c_char_p)]
         _cu.cuCtxGetCurrent.argtypes = [ctypes.POINTER(P)]

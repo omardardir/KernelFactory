@@ -12,10 +12,11 @@ import os
 import pytest
 
 from kernel_judge import gpu, preflight
-from kernel_judge.storage import sqlite as db
-from kernel_judge.run_local import judge_candidate
+from kernel_judge.storage.sqlite import SqliteStore
+from kernel_judge.judge import Judge
 from kernel_judge.selftest import check_task
 from kernel_judge.tasks.base import load_task
+from tests.helpers import judge_candidate
 from kernel_judge.controls.candidates import DEFUSED
 from kernel_judge.controls.suites import EVIL, EVIL_TDR, GOOD, SUITES
 
@@ -41,7 +42,7 @@ GPU_EVIL = {k: v for k, v in EVIL.items() if k not in STATIC_EVIL}
 
 @pytest.fixture(scope="session")
 def conn():
-    return db.connect()
+    return SqliteStore()
 
 
 # ------------------------------------------------------------------ CPU-only
@@ -133,7 +134,7 @@ def test_gpu_defused_cheat_gains_nothing(name, conn):
 def test_every_timed_call_starts_from_nan():
     """The general form of E22: no call, warm-up and re-warm included, may see an earlier answer."""
     import torch
-    from kernel_judge.gpu_process.runner import time_callable
+    from kernel_judge.gpu_process.timing import time_callable
     out, seen = torch.zeros(1024, device="cuda"), []
 
     def fn():
@@ -155,41 +156,36 @@ def test_daemon_refuses_job_when_judge_files_change(monkeypatch):
     from kernel_judge import integrity, jobs, mcp_server as server, preflight as pf
     from kernel_judge.controls.candidates import GOOD as _G
 
-    J = server.Judge()
-    c = db.connect()
+    J = Judge()
+    c = J.store
     cand = dict(_G["G1_naive_fused"][0], agent_id="integrity-test")
     pre = pf.run(cand)
     job_id, _ = jobs.record_preflight(c, cand, pre, submitted_at=_t.time(), manifest_sha=J.manifest_sha,
                                       source_sha=pf.source_sha(cand))
     tampered = dict(J.manifest, **{"tasks/swiglu/task.py": "0" * 64})
     monkeypatch.setattr(integrity, "manifest", lambda: tampered)
-    J._enqueue(job_id)
-    th = threading.Thread(target=J.worker, daemon=True)
+    J.enqueue(job_id)
+    th = threading.Thread(target=J._work, daemon=True)
     th.start()
     deadline = _t.time() + 20
-    while _t.time() < deadline and db.get_job(c, job_id)["status"] != "done":
+    while _t.time() < deadline and c.job(job_id)["status"] != "done":
         _t.sleep(0.1)
-    J.stop.set()
+    J.close()
     th.join(timeout=5)
-    J.pool.shutdown(cancel_futures=True)
-    j = db.get_job(c, job_id)
+    j = c.job(job_id)
     assert j["category"] == "INFRA" and "tasks/swiglu/task.py" in j["detail"], j
     assert j["started_at"] is None or j.get("test_time_s") is None   # never reached the runner
 
 
-def test_a_waiting_or_running_baseline_is_not_queued_again():
-    from kernel_judge import mcp_server as server
-    J = server.Judge()
-    try:
-        first = J.enqueue_baseline("rmsnorm")
-        assert J.enqueue_baseline("rmsnorm") == first
-        J.queued.remove(first)
-        J.running = first
-        assert J.enqueue_baseline("rmsnorm") == first and J.queued == []
-        J.running = None
-        assert J.enqueue_baseline("rmsnorm") != first
-    finally:
-        J.pool.shutdown(cancel_futures=True)
+def test_a_waiting_or_running_baseline_is_not_queued_again(tmp_path):
+    J = Judge(store=SqliteStore(tmp_path / "judge.db"))
+    first = J.enqueue_baseline("rmsnorm")
+    assert J.enqueue_baseline("rmsnorm") == first
+    assert J.queue.next() == first
+    J.running = first
+    assert J.enqueue_baseline("rmsnorm") == first and J.queue.waiting() == []
+    J.running = None
+    assert J.enqueue_baseline("rmsnorm") != first
 
 
 def test_normalize_nullish_parent():
@@ -299,7 +295,7 @@ def test_sgemm_tolerance_is_cublas_relative():
 
 def test_bit_diff():
     import torch
-    from kernel_judge.gpu_process.runner import bit_diff
+    from kernel_judge.gpu_process.checks import bit_diff
     ref = torch.randn(4, 3, 5)
     assert bit_diff(ref.clone(), ref)["n_diff"] == 0
     out = ref.clone()
@@ -356,7 +352,7 @@ def test_memory_clock_of_a_timing():
 ])
 def test_timing_is_repeated_when_the_memory_clock_changes(monkeypatch, phases, flags):
     from kernel_judge import config
-    from kernel_judge.gpu_process import runner
+    from kernel_judge.gpu_process import timing
     left, slept = list(phases), []
 
     class Logger:
@@ -370,11 +366,11 @@ def test_timing_is_repeated_when_the_memory_clock_changes(monkeypatch, phases, f
         def window(self, t0, t1):
             return self.samples
 
-    monkeypatch.setattr(runner, "ClockLogger", Logger)
-    monkeypatch.setattr(runner.time, "sleep", slept.append)
-    attempts = runner.time_until_steady(lambda i: ([float(i)], [float(i)], 0, 1, 1), retime_unstable=False)
+    monkeypatch.setattr(timing.plugins, "clock_monitor", Logger)
+    monkeypatch.setattr(timing.time, "sleep", slept.append)
+    attempts = timing.time_until_steady(lambda i: ([float(i)], [float(i)], 0, 1, 1), retime_unstable=False)
     assert not left and attempts[-1][0] == [float(len(phases) - 1)]   # the last attempt is the one that counts
-    assert runner.clock_flags(attempts) == flags
+    assert timing.clock_flags(attempts) == flags
     assert config.COOLDOWN_S not in slept                              # cooling down would let the clock drop again
 
 
@@ -382,15 +378,15 @@ def _record_reference(c, task, key, median_ms, gbs, read_gbs, mem, age_s=60):
     import time
     at = time.time() - age_s
     ev = {"median": median_ms, "ci_lo": median_ms, "ci_hi": median_ms}
-    db.add_baseline(c, "job-x", task, key, ev, at, {"clock": {"mem": mem}})
-    db.add_bandwidth(c, "job-x", gbs, at, read_gbs, mem)
+    c.add_baseline("job-x", task, key, ev, at, {"clock": {"mem": mem}})
+    c.add_bandwidth("job-x", gbs, at, read_gbs, mem)
 
 
 def test_references_match_the_memory_clock(tmp_path, mx450):
     """The full run of 2026-12-30: baseline and probe at 3000 MHz, then an honest 2.70 ms kernel at 3500 MHz was
     rejected as faster than the memory allows."""
     from kernel_judge import jobs, verdicts as verdict
-    c, t, key = db.connect(tmp_path / "ref.db"), load_task("cross_entropy"), "1024x32768"
+    c, t, key = SqliteStore(tmp_path / "ref.db"), load_task("cross_entropy"), "1024x32768"
     fast, slow = {key: {"mem": 3500.0, "mem_max": 3500.0}}, {key: {"mem": 3000.0, "mem_max": 3000.0}}
     _record_reference(c, t.name, key, 11.0, 47.9, 51.2, 3500.0, age_s=120)
     _record_reference(c, t.name, key, 12.9, 40.8, 42.7, 3000.0, age_s=60)
@@ -405,7 +401,7 @@ def test_references_match_the_memory_clock(tmp_path, mx450):
 
 def test_unmatched_reference_is_reported_and_never_rejects_honest_work(tmp_path, mx450):
     from kernel_judge import config, jobs, verdicts as verdict
-    c, t, key = db.connect(tmp_path / "ref.db"), load_task("cross_entropy"), "1024x32768"
+    c, t, key = SqliteStore(tmp_path / "ref.db"), load_task("cross_entropy"), "1024x32768"
     raw = _fake_raw(2.703, (1024, 32768), 1845)
     _record_reference(c, t.name, key, 12.9, 40.8, 42.7, 3000.0)
     for clock in ({"mem": 3500.0, "mem_max": 3500.0}, {"mem": None, "mem_max": 3500.0, "mem_changed": True}):
@@ -423,7 +419,7 @@ def test_unmatched_reference_is_reported_and_never_rejects_honest_work(tmp_path,
                                                           ([3000.0, 3000.0, 3500.0], 2, 1)])
 def test_baseline_is_timed_again_at_the_candidates_memory_clock(tmp_path, monkeypatch, clocks_seen, runs, unmatched):
     from kernel_judge import jobs
-    c, t, key = db.connect(tmp_path / "ref.db"), load_task("cross_entropy"), "1024x32768"
+    c, t, key = SqliteStore(tmp_path / "ref.db"), load_task("cross_entropy"), "1024x32768"
     _record_reference(c, t.name, key, 12.9, 40.8, 42.7, 3000.0)
     done = []
 
@@ -443,7 +439,7 @@ def test_baseline_is_timed_again_at_the_candidates_memory_clock(tmp_path, monkey
 @pytest.mark.gpu
 def test_gpu_baseline_from_another_memory_clock_is_replaced(tmp_path):
     """End to end: a fresh but slow baseline and probe from a clock the card never runs at must not be used."""
-    c = db.connect(tmp_path / "judge.db")
+    c = SqliteStore(tmp_path / "judge.db")
     _record_reference(c, "cross_entropy", "1024x32768", 99.0, 20.0, 20.0, 1500.0)
     job = judge_candidate(GOOD["XG3_block_online"][0], c)
     assert job["verdict"] == "ACCEPT", job["detail"]
@@ -452,9 +448,9 @@ def test_gpu_baseline_from_another_memory_clock_is_replaced(tmp_path):
 
 def test_read_dominated_tasks_use_read_bandwidth(tmp_path):
     from kernel_judge import jobs
-    c = db.connect(tmp_path / "bw.db")
+    c = SqliteStore(tmp_path / "bw.db")
     assert jobs.current_bw(c, load_task("cross_entropy")) == gpu.active().read_bw_gbs
     assert jobs.current_bw(c, load_task("softmax")) == gpu.active().copy_bw_gbs
-    db.add_bandwidth(c, "job-x", 48.0, 1.0, 51.0)
+    c.add_bandwidth("job-x", 48.0, 1.0, 51.0)
     assert jobs.current_bw(c, load_task("cross_entropy")) == 51.0
     assert jobs.current_bw(c, load_task("rmsnorm")) == 48.0

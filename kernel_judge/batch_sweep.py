@@ -17,7 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from kernel_judge import config, integrity, jobs
+from kernel_judge import config, integrity, jobs, settings
 
 
 def sweep_job(src: Path, out: Path) -> dict:
@@ -51,7 +51,7 @@ def main(argv=None):
     srcs = sorted(p.parent for p in a.folder.rglob("candidate.cubin"))
     if not srcs:
         sys.exit(f"no candidate.cubin under {a.folder}")
-    out = config.DATA_DIR / "batch_invariance" / time.strftime("%Y%m%d-%H%M%S")
+    out = settings.data_dir() / "batch_invariance" / time.strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True)
     sha = integrity.manifest_sha()
     print(f"{len(srcs)} candidates, judge manifest {sha}\nresults in {out}", flush=True)

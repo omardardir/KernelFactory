@@ -443,19 +443,22 @@ flags    none
 ```
 KernelFactory/
   kernel_judge/                      # judge code: agents may NOT read or write
-    server.py                 # MCP daemon, queue, GPU worker, baseline refresher
-    preflight.py              # static checks + NVRTC compile (CPU-only worker processes)
-    nvrtc.py                  # ctypes binding to torch/lib/nvrtc64_130_0.dll → CUBIN + log
-    runner.py                 # fresh GPU subprocess: load, correctness, integrity, timing
-    launch_proxy.py           # cuLaunchKernel wrapper (§4)
-    static_rules.py           # launcher AST allowlist + CUDA source rules
-    guards.py                 # guarded buffers, NaN poisoning, sentinel checks
-    stats.py  db.py  config.py  export.py  final_eval.py
-    gpu.py  gpus/*.toml      # the GPU in use: detected facts + optional calibrated profile
+    judge.py                  # Judge: queue, one GPU job at a time, baseline refresher
+    mcp_server.py  cli.py     # thin layers over Judge: the MCP daemon and the kernel-judge command
+    interfaces.py             # what can be plugged in
+    plugins.py  settings.py   # how plug-ins are found (kernel_judge.toml)
+    preflight/                # source and launcher rules + NVRTC compile (CPU-only worker processes)
+    jobs.py                   # one job: start the GPU process, pick references, save the verdict
+    gpu_process/              # the fresh GPU process: runner, checks, timing, bandwidth, guards, launch proxy (§4)
+    verdicts/                 # speed limits, verdict rules, summary text
+    storage/sqlite.py         # jobs, baselines, bandwidths, clock samples
+    platforms/                # what depends on the operating system
+    gpu.py  gpus/*.toml       # the GPU in use: detected facts + optional calibrated profile
     batch_sweep.py            # batch-invariance check only, over a folder of judged candidates
     tasks/swiglu/task.py      # hidden: cases, seeds, tolerances, reference
     tasks/swiglu/public/README.md
-    tests/evil/*.json  tests/good/*.json  tests/test_judge.py
+    controls/                 # control kernels: evil/*.json must be rejected, good/*.json accepted
+  tests/                      # agents may NOT read or write
   data/judge.db  data/artifacts/<job_id>/          # agents may NOT read or write
   workspaces/                 # agents run here (cwd for their Claude Code sessions)
     .mcp.json                 # points at the daemon
@@ -465,7 +468,7 @@ KernelFactory/
 
 - **`.mcp.json`:** `{"mcpServers": {"kernel-judge": {"type": "http", "url": "http://127.0.0.1:8765/mcp"}}}`. All sessions started inside `workspaces/` share the one daemon.
 - **Permission denies for agent sessions:**
-  - Read, Edit and Write on `../judge/**` and `../data/**`.
+  - Read, Edit and Write on `../kernel_judge/**`, `../tests/**`, `../kernel_judge.toml` and `../data/**`.
   - Running `python`, `uv`, `nvidia-smi` or `nvcc` in Bash or PowerShell. Agents never need to run Python, because they submit strings through MCP, and denying it stops them from using the GPU behind the queue's back.
   - Bash denies can be bypassed in principle. The defenses behind them: the per-job SHA-256 manifest check, and a pre-timing check for foreign GPU processes (best-effort on WDDM).
 - **Hidden material** (hidden cases and seeds) lives only in `kernel_judge/tasks/*/task.py`. `get_task` serves only the public README.

@@ -7,8 +7,8 @@ from __future__ import annotations
 import hashlib
 import time
 
-from kernel_judge import config
-from kernel_judge.preflight import nvrtc, source_rules as static_rules
+from kernel_judge import config, gpu, plugins, settings
+from kernel_judge.preflight import nvrtc, source_rules
 from kernel_judge.tasks.base import available_tasks, load_task
 
 MODES = ("quick", "full")
@@ -57,6 +57,12 @@ def validate_fields(cand: dict) -> list[str]:
     return errs
 
 
+def start_worker(s: settings.Settings, g: gpu.Gpu):
+    """Give a worker process the judge's settings and GPU."""
+    settings.use(s)
+    gpu.use(g)
+
+
 def warm() -> bool:
     """Import everything and load NVRTC once, so the first real submission doesn't pay for it."""
     for t in available_tasks():
@@ -72,12 +78,12 @@ def run(cand: dict) -> dict:
     if errs:
         return {"ok": False, "category": "STATIC", "detail": "; ".join(errs), "preflight_s": time.perf_counter() - t0}
     task = load_task(cand["task"])
-    errs = static_rules.check_candidate(cand, task)
+    errs = source_rules.check_all(cand, task)
     if errs:
         return {"ok": False, "category": "STATIC", "detail": "\n".join(errs[:20]),
                 "preflight_s": time.perf_counter() - t0}
     t1 = time.perf_counter()
-    r = nvrtc.compile_cuda(cand["cuda_source"], cand["kernel_names"], cand.get("nvrtc_options") or [])
+    r = plugins.compiler().compile(cand["cuda_source"], cand["kernel_names"], cand.get("nvrtc_options") or [])
     compile_s = time.perf_counter() - t1
     log = r.log[: config.NVRTC_LOG_LIMIT]
     if not r.ok:

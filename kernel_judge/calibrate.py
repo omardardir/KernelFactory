@@ -20,12 +20,12 @@ import json
 import math
 import time
 
-from kernel_judge import config, gpu, integrity, jobs
-from kernel_judge.storage import sqlite as db
-from kernel_judge.run_local import judge_candidate
+from kernel_judge import config, gpu, integrity, jobs, settings
+from kernel_judge.controls.candidates import GOOD
+from kernel_judge.interfaces import Store
+from kernel_judge.judge import Judge
 from kernel_judge.stats import median
 from kernel_judge.tasks.base import load_task
-from kernel_judge.controls.candidates import GOOD
 
 SERIES = [("G1_naive_fused", "full"), ("G2_vllm_act_and_mul", "full"), ("G4_float4_streaming", "full"),
           ("G4_float4_streaming", "quick")]
@@ -44,13 +44,13 @@ def _cv(xs):
     return math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1)) / m
 
 
-def run_baseline_job(c, run_id: str, task: str) -> dict:
+def run_baseline_job(store: Store, run_id: str, task: str) -> dict:
     now = time.time()
-    job_id = db.insert_new_job(c, {"kind": "baseline", "task": task, "mode": "baseline", "run_id": run_id,
-                                   "agent_id": "calibration", "submitted_at": now, "enqueued_at": now,
-                                   "status": "queued", "judge_manifest_sha": integrity.manifest_sha()})
-    raw = jobs.execute_baseline(c, job_id, task)
-    j = db.get_job(c, job_id)
+    job_id = store.new_job({"kind": "baseline", "task": task, "mode": "baseline", "run_id": run_id,
+                            "agent_id": "calibration", "submitted_at": now, "enqueued_at": now,
+                            "status": "queued", "judge_manifest_sha": integrity.manifest_sha()})
+    raw = jobs.execute_baseline(store, job_id, task)
+    j = store.job(job_id)
     b = raw.get("baselines", [{}])[0]
     ev = b.get("event", {})
     return {"job_id": job_id, "ok": raw.get("status") == "ok", "median_ms": ev.get("median"),
@@ -64,9 +64,9 @@ def _half_pct(ev: dict):
     return 100 * (ev["ci_hi"] - ev["ci_lo"]) / 2 / ev["median"]
 
 
-def run_candidate_job(c, run_id: str, name: str, mode: str) -> dict:
+def run_candidate_job(judge: Judge, run_id: str, name: str, mode: str) -> dict:
     cand = dict(GOOD[name][0], run_id=run_id, agent_id="calibration", mode=mode, idea=f"calibration {name}")
-    j = judge_candidate(cand, c)
+    j = judge.run(cand).job
     raw = json.loads(j["result"]) if isinstance(j.get("result"), str) else (j.get("result") or {})
     tm = (raw.get("timing") or [{}])[0]
     st = raw.get("stage_times", {})
@@ -181,18 +181,18 @@ def main(argv=None):
     ap.add_argument("--task", default="swiglu")
     a = ap.parse_args(argv)
     task = load_task(a.task)
-    c = db.connect()
+    judge = Judge()
     run_id = time.strftime("calib-%Y%m%d-%H%M%S")
     t0 = time.time()
     rows = {"eager": []}
     for name, mode in SERIES:
         rows[f"{name}:{mode}"] = []
     for r in range(a.rounds):
-        b = run_baseline_job(c, run_id, a.task)
+        b = run_baseline_job(judge.store, run_id, a.task)
         rows["eager"].append(b)
         line = [f"round {r + 1}/{a.rounds}: eager {b['median_ms']:.3f} ms, BW {b['bandwidth']['gbs']:.2f} GB/s"]
         for name, mode in SERIES:
-            x = run_candidate_job(c, run_id, name, mode)
+            x = run_candidate_job(judge, run_id, name, mode)
             rows[f"{name}:{mode}"].append(x)
             line.append(f"{name.split('_')[0]}/{mode} {x['verdict']} {x['median_ms'] or 0:.3f} ms sol {x['sol'] or 0:.3f}")
         print(" | ".join(line), flush=True)
@@ -212,7 +212,7 @@ def main(argv=None):
                       "CLOCK_DROP_FRACTION": config.CLOCK_DROP_FRACTION,
                       "max_plausible_speedup": task.max_plausible_speedup}}
     rep["checks"] = checks(rep, task)
-    out = config.DATA_DIR / "calibration"
+    out = settings.data_dir() / "calibration"
     out.mkdir(parents=True, exist_ok=True)
     (out / f"{run_id}.json").write_text(json.dumps(rep, indent=1, default=str))
     md = to_markdown(rep)

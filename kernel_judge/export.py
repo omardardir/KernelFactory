@@ -6,7 +6,8 @@ import csv
 import json
 import sys
 
-from kernel_judge.storage import sqlite as db
+from kernel_judge import plugins
+from kernel_judge.interfaces import Store
 from kernel_judge.stats import median, quantile
 
 CSV_COLS = ["job_id", "run_id", "agent_id", "task", "mode", "parent_id", "idea", "verdict", "category", "flags",
@@ -56,17 +57,16 @@ def _block(rows: list[dict]) -> dict:
     }
 
 
-def run_stats(c, run_id: str) -> dict:
-    rows = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE run_id=? ORDER BY seq", (run_id,))]
+def run_stats(store: Store, run_id: str) -> dict:
+    rows = store.jobs(run_id)
     out = {"run_id": run_id, "overall": _block(rows), "per_agent": {}}
     for a in sorted({r["agent_id"] for r in rows}):
         out["per_agent"][a] = _block([r for r in rows if r["agent_id"] == a])
     return out
 
 
-def export_csv(c, run_id: str, path: str):
-    rows = [dict(r) for r in c.execute("SELECT * FROM jobs WHERE run_id=? AND kind='candidate' ORDER BY seq",
-                                       (run_id,))]
+def export_csv(store: Store, run_id: str, path: str):
+    rows = store.jobs(run_id, kind="candidate")
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=CSV_COLS, extrasaction="ignore")
         w.writeheader()
@@ -80,10 +80,10 @@ def main(argv=None):
     ap.add_argument("--run", required=True)
     ap.add_argument("--csv")
     a = ap.parse_args(argv)
-    c = db.connect()
-    print(json.dumps(run_stats(c, a.run), indent=1, default=str))
+    store = plugins.store()
+    print(json.dumps(run_stats(store, a.run), indent=1, default=str))
     if a.csv:
-        print(f"wrote {export_csv(c, a.run, a.csv)} rows to {a.csv}", file=sys.stderr)
+        print(f"wrote {export_csv(store, a.run, a.csv)} rows to {a.csv}", file=sys.stderr)
 
 
 if __name__ == "__main__":

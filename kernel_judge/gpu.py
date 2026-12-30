@@ -7,7 +7,7 @@ Works on any CUDA GPU PyTorch supports. Hardware facts (architecture, SMs, share
 that somebody has to measure (real bandwidth, highest clock, REVIEW caps, bench shapes) come from a profile:
 
   - kernel_judge/gpus/*.toml is picked automatically when its `match` list holds the GPU's name
-  - KF_GPU_PROFILE=<built-in name or path to a .toml> picks one explicitly
+  - KF_GPU_PROFILE=<built-in name or path to a .toml>, or gpu_profile in kernel_judge.toml, picks one explicitly
 
 Without a profile the limits are the card's paper maximums. Those are never too low, so honest kernels are not
 rejected, but the plausibility rules are looser and every verdict carries the flag UNCALIBRATED_GPU.
@@ -17,12 +17,13 @@ One GPU only: the first one CUDA shows (choose another with CUDA_VISIBLE_DEVICES
 from __future__ import annotations
 
 import argparse
-import os
 import subprocess
 import tomllib
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+
+from kernel_judge import platforms, settings
 
 PROFILE_DIR = Path(__file__).resolve().parent / "gpus"
 MIB = 1024 * 1024
@@ -96,7 +97,7 @@ def _max_sm_clock(uuid: str) -> float | None:
     try:
         r = subprocess.run(["nvidia-smi", "-i", uuid, "--query-gpu=clocks.max.sm", "--format=csv,noheader,nounits"],
                            capture_output=True, text=True, timeout=30,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                           **platforms.current().popen_options())
         return float(r.stdout.strip())
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
@@ -133,7 +134,7 @@ def profile_path(ref: str) -> Path:
     """A built-in name ("mx450") or a path to a .toml file."""
     path = PROFILE_DIR / f"{ref}.toml" if ref in builtin_profiles() else Path(ref)
     if not path.is_file():
-        raise ValueError(f"GPU profile {ref!r} not found; built-in: {', '.join(builtin_profiles())}")
+        raise settings.SettingsError(f"GPU profile {ref!r} not found; built-in: {', '.join(builtin_profiles())}")
     return path
 
 
@@ -142,13 +143,13 @@ def read_profile(path: Path) -> dict:
         d = tomllib.load(f)
     unknown = sorted((set(d) - _PROFILE_KEYS) | (set(d.get("gpu", {})) - _GPU_KEYS))
     if unknown:
-        raise ValueError(f"{path}: unknown settings {', '.join(unknown)}")
+        raise settings.SettingsError(f"{path}: unknown settings {', '.join(unknown)}")
     return d
 
 
 def external_profile() -> Path | None:
     """The profile file in use when it lives outside kernel_judge/gpus/ (integrity.py hashes it too)."""
-    ref = os.environ.get("KF_GPU_PROFILE")
+    ref = settings.gpu_profile()
     if not ref:
         return None
     path = profile_path(ref)
@@ -162,24 +163,24 @@ def combine(device: dict | None, path: Path | None) -> Gpu:
     if device:
         wrong = [f"{k} {own[k]} (this GPU: {device[k]})" for k in ("arch", "num_sms") if own.get(k, device[k]) != device[k]]
         if wrong:
-            raise ValueError(f"profile {path} is for another GPU than {device['name']}: {', '.join(wrong)}")
+            raise settings.SettingsError(f"profile {path} is for another GPU than {device['name']}: {', '.join(wrong)}")
     facts = {**(device or {}), **own}
     if device:
         facts["name"] = device["name"]
     missing = sorted(k for k in _GPU_KEYS if facts.get(k) is None)
     if missing:
-        raise ValueError(f"GPU settings unknown: {', '.join(missing)}. Set them under [gpu] in a profile "
+        raise settings.SettingsError(f"GPU settings unknown: {', '.join(missing)}. Set them under [gpu] in a profile "
                          "(see PORTING_TO_YOUR_GPU.md)")
     return Gpu.from_dict({**facts, "profile": path.stem if path else None, "summary": prof.get("summary", ""),
                           "tasks": prof.get("tasks", {}), "control_speedups": prof.get("control_speedups", {})})
 
 
 def resolve() -> Gpu:
-    device, ref = detect(), os.environ.get("KF_GPU_PROFILE")
+    device, ref = detect(), settings.gpu_profile()
     if ref:
         return combine(device, profile_path(ref))
     if device is None:
-        raise RuntimeError("no CUDA GPU found. To run the CPU-only parts without one, set KF_GPU_PROFILE to one of: "
+        raise settings.SettingsError("no CUDA GPU found. To run the CPU-only parts without one, set KF_GPU_PROFILE to one of: "
                            + ", ".join(builtin_profiles()))
     for path in sorted(PROFILE_DIR.glob("*.toml")):
         if device["name"] in read_profile(path).get("match", []):

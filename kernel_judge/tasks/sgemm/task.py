@@ -16,11 +16,10 @@ from pathlib import Path
 
 import torch
 
-from kernel_judge import config, gpu
+from kernel_judge import gpu, settings
 from kernel_judge.gpu_process.guards import Layout
 from kernel_judge.tasks.base import Case, OutSpec, Task, sample
 
-CACHE_FILE = config.CACHE_DIR / "sgemm_cublas_err.json"
 ERR_FACTOR = 4.0
 FLOOR_REL = 2.0 ** -21               # ~4 ulp of the largest |C| (float32 spacing is 2^-23..2^-24 relative)
 
@@ -46,6 +45,10 @@ def _c(i, shape, layout="aligned", dist="normal", extra=""):
         hints.append("exact-integer test (bit-exact FP32 required)")
     return Case(name=f"h{i:02d}_{M}x{N}x{K}_{layout}_{dist}", shape=shape, layout=layout, dist=dist,
                 seed=8100 + 41 * i, hint=", ".join(hints) or "general")
+
+
+def cache_file() -> Path:
+    return settings.data_dir() / "cache" / "sgemm_cublas_err.json"
 
 
 def err_key(shape, dist) -> str:
@@ -147,7 +150,7 @@ class SGEMM(Task):
     def _load_errs(self) -> dict | None:
         if self._errs is None:
             try:
-                d = json.loads(CACHE_FILE.read_text())
+                d = json.loads(cache_file().read_text())
             except (OSError, ValueError):
                 return None
             if d.get("version") != self.version():
@@ -174,7 +177,7 @@ class SGEMM(Task):
     def prepare_cache(self) -> dict:
         """Baseline process only: cuBLAS's max |C - ref_fp64| for every (shape, distribution) in the suite."""
         if self.cache_ready():
-            return {"status": "cached", "file": str(CACHE_FILE)}
+            return {"status": "cached", "file": str(cache_file())}
         errs, report = {}, {}
         for key, case in self.needed_keys().items():
             inp = self.make_inputs(case)
@@ -186,12 +189,13 @@ class SGEMM(Task):
             errs[key] = err
             report[key] = {"max_abs": err, "rel_to_max": err / max(float(ref.abs().max()), 1e-30)}
         torch.cuda.empty_cache()
-        CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = CACHE_FILE.with_suffix(".tmp")
+        path = cache_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps({"version": self.version(), "errors": errs, "report": report}, indent=1))
-        os.replace(tmp, CACHE_FILE)
+        os.replace(tmp, path)
         self._errs = errs
-        return {"status": "computed", "file": str(CACHE_FILE), "errors": report}
+        return {"status": "computed", "file": str(path), "errors": report}
 
 
 TASK = SGEMM()

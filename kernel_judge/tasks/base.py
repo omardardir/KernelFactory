@@ -1,15 +1,24 @@
-"""Pluggable task interface (§6). Adding a kernel = adding kernel_judge/tasks/<name>/task.py + public/README.md."""
+"""The Task interface: one problem that kernels are written for.
+
+To add one, subclass Task in your own file, create an instance, and name it in kernel_judge.toml:
+
+    tasks = ["my_tasks/conv.py:TASK"]
+
+You must set name, launcher_signature, input_names, output_names, public_cases and bench_shapes, and write
+make_inputs, alloc_outputs, reference, baseline and cost. Everything else has a default. A README.md in a folder
+called `public` next to your file is what kernel authors see; without one the judge writes it from the class.
+"""
 from __future__ import annotations
 
 import copy
-import importlib
+import inspect
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import torch
 
-from kernel_judge import gpu
+from kernel_judge import gpu, plugins, settings
 from kernel_judge.gpu_process.guards import Layout
 
 
@@ -49,8 +58,8 @@ class Task:
     bound: str = "memory"              # "memory" | "compute"
     traffic: str = "rw"                # memory-bound speed limit: "rw" = best read+write probe, "read" = read-only probe
     launcher_constants: dict = {}
-    memo_case: Case | None = None      # used for the A/B/A' + determinism checks
-    profile_case: Case | None = None   # used for the profiler (hidden-kernel) check
+    memo_case: Case | None = None      # used for the A/B/A' + determinism checks; default: last public case
+    profile_case: Case | None = None   # used for the profiler (hidden-kernel) check; default: last public case
     # Batch-invariance check (§5 stage 6h), None = skipped. Dim 0 of the case shape, of every input and of every
     # output must be the batch: the runner slices this one input into chunks of config.BATCH_SIZES.
     batch_case: Case | None = None
@@ -115,7 +124,7 @@ class Task:
 
     # --- public material
     def public_dir(self) -> Path:
-        return Path(importlib.import_module(type(self).__module__).__file__).parent / "public"
+        return Path(inspect.getfile(type(self))).parent / "public"
 
     shape_labels: tuple[str, ...] = ()     # names of the shape's dims in the README, e.g. ("N", "V")
 
@@ -144,11 +153,22 @@ class Task:
             "bench": first + (" (first, the headline) and " + ", ".join(rest) if rest else ""),
         }
 
+        path = self.public_dir() / "README.md"
+        if not path.is_file():
+            path = Path(__file__).parent / "default_readme.md"
+            tensors = [f"- `{n}`: {'input' if n in self.input_names else 'output'}, float32 unless stated above"
+                       for n in self.launcher_signature if n != "ws"]
+            tolerance = (f"`|out - ref| <= {self.atol:g} + {self.rtol:g} * |ref|` against an FP64 reference"
+                         if type(self).tolerance is Task.tolerance else "set per case by the task")
+            values.update(name=self.name, about=inspect.getdoc(type(self)) or "", tensors="\n".join(tensors), tolerance=tolerance,
+                          signature=", ".join(self.launcher_signature), baseline=self.baseline_label,
+                          cases=", ".join(f"`{self.format_shape(c.shape)}`" for c in self.public_cases))
+
         def fill(m):
             kind, _, key = m[1].partition(":")
             return notes.get(key, "") if kind == "note" else str(values[kind])
 
-        return re.sub(r"\{\{([\w:]+)\}\}", fill, (self.public_dir() / "README.md").read_text(encoding="utf-8"))
+        return re.sub(r"\{\{([\w:]+)\}\}", fill, path.read_text(encoding="utf-8"))
 
 
 def sample(dist: str, shape, gen: torch.Generator) -> torch.Tensor:
@@ -176,27 +196,71 @@ def sample(dist: str, shape, gen: torch.Generator) -> torch.Tensor:
     raise ValueError(f"unknown distribution {dist}")
 
 
-_REGISTRY = {
-    "swiglu": "kernel_judge.tasks.swiglu.task",
-    "sgemm": "kernel_judge.tasks.sgemm.task",
-    "cross_entropy": "kernel_judge.tasks.cross_entropy.task",
-    "softmax": "kernel_judge.tasks.softmax.task",
-    "rmsnorm": "kernel_judge.tasks.rmsnorm.task",
-    "attention": "kernel_judge.tasks.attention.task",
-}
+BUILT_IN = ("swiglu", "sgemm", "cross_entropy", "softmax", "rmsnorm", "attention")
+
+
+def problems(task) -> list[str]:
+    """What stops this object from being used as a task."""
+    if not isinstance(task, Task):
+        return [f"it is a {type(task).__name__}, not a Task instance"]
+    errs = []
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", task.name):
+        errs.append(f"name {task.name!r} must be 1-64 letters, digits, - or _")
+    for f in ("launcher_signature", "input_names", "output_names", "public_cases", "bench_shapes"):
+        if not getattr(task, f):
+            errs.append(f"{f} is empty")
+    known = {*task.input_names, *task.output_names, "ws"}
+    unknown = [a for a in task.launcher_signature if a not in known]
+    if unknown:
+        errs.append(f"launcher_signature names {', '.join(unknown)}, which is no input or output")
+    if task.bound not in ("memory", "compute"):
+        errs.append('bound must be "memory" or "compute"')
+    for m in ("make_inputs", "alloc_outputs", "reference", "baseline", "cost"):
+        if getattr(type(task), m) is getattr(Task, m):
+            errs.append(f"{m}() is missing")
+    return errs
+
+
+_checked: dict[str, str] = {}              # plug-in reference -> task name, once it has passed problems()
+
+
+def _task_name(ref: str) -> str:
+    if ref not in _checked:
+        task = plugins.make(ref)
+        errs = problems(task)
+        if errs:
+            raise plugins.PluginError(f"task {ref!r} can't be used: {'; '.join(errs)}")
+        _checked[ref] = task.name
+    return _checked[ref]
+
+
+def task_refs() -> dict[str, str]:
+    """Task name -> plug-in reference: the built-in tasks, those of installed packages, then those in the settings."""
+    out = {n: f"kernel_judge.tasks.{n}.task:TASK" for n in BUILT_IN}
+    for ref in dict.fromkeys([*plugins.installed_tasks(), *settings.active().tasks]):
+        name = _task_name(ref)
+        if name in out:
+            raise plugins.PluginError(f"two tasks are called {name!r}: {out[name]} and {ref}")
+        out[name] = ref
+    return out
 
 
 def available_tasks() -> list[str]:
-    return sorted(_REGISTRY)
+    return sorted(task_refs())
 
 
 def load_task(name: str) -> Task:
     """The task as judged on the GPU in use: a copy with that GPU profile's bench shapes and REVIEW cap."""
-    if name not in _REGISTRY:
-        raise KeyError(f"unknown task {name!r}; available: {', '.join(available_tasks())}")
-    task = copy.copy(importlib.import_module(_REGISTRY[name]).TASK)
+    refs = task_refs()
+    if name not in refs:
+        raise KeyError(f"unknown task {name!r}; available: {', '.join(sorted(refs))}")
+    task = copy.copy(plugins.make(refs[name]))
     s = gpu.active().task(name)
     if s.bench_shapes:
         task.bench_shapes = list(s.bench_shapes)
-    task.max_plausible_speedup = s.max_plausible_speedup
+    if refs[name].startswith("kernel_judge.") or s.max_plausible_speedup is not None:
+        task.max_plausible_speedup = s.max_plausible_speedup
+    small = task.public_cases[-1]
+    task.memo_case = task.memo_case or replace(small, name="memo", seed=small.seed + 9001)
+    task.profile_case = task.profile_case or replace(small, name="prof", seed=small.seed + 9002)
     return task

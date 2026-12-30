@@ -1,15 +1,12 @@
-"""Judge-wide settings. Thresholds marked (M5) get confirmed during calibration."""
+"""The judge's fixed limits and timing protocol, the same for everybody. What users choose is in settings.py.
+
+Thresholds marked (M5) get confirmed during calibration."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 JUDGE_DIR = Path(__file__).resolve().parent
-DATA_DIR = Path(os.environ.get("KF_DATA_DIR", "data")).resolve()      # default: ./data where the judge is started
-ARTIFACTS_DIR = DATA_DIR / "artifacts"
-DB_PATH = DATA_DIR / "judge.db"
-CACHE_DIR = DATA_DIR / "cache"
 
 HOST = "127.0.0.1"
 PORT = 8765
