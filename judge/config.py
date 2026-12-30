@@ -15,26 +15,10 @@ PYTHON = str(ROOT / ".venv" / "Scripts" / "python.exe")
 HOST = "127.0.0.1"
 PORT = 8765
 
-# --- hardware (MX450, probed 2026-12-07) ---
-GPU_ARCH = "sm_75"
-NUM_SMS = 14
+# --- the same on every CUDA GPU (everything else about the hardware is in judge/gpu.py) ---
 WARP = 32
-CORES = 896
 MAX_THREADS_PER_BLOCK = 1024
 SMEM_DEFAULT_LIMIT = 48 * 1024
-SMEM_OPTIN_LIMIT = 64 * 1024
-FALLBACK_COPY_BW_GBS = 47.9          # used until the first bandwidth probe lands (M5: 47.89 GB/s, CV 0.13%)
-# Read-only traffic is faster than any read+write mix on this GDDR5 bus (no read/write turnarounds): a float4
-# streaming reduction reads at 51.3 GB/s (M7, 2026-12-15). Tasks whose traffic is almost all reads
-# (Task.traffic = "read", e.g. cross-entropy) use this limit; an honest single-pass kernel hit 104% of the copy limit.
-FALLBACK_READ_BW_GBS = 51.3
-FALLBACK_SM_CLOCK_MHZ = 1845
-# Highest SM clock the card can run (max boost). The compute-bound speed-of-light rule uses
-# max(this, highest logged clock): nvidia-smi samples every 100 ms, so a short timing window (quick mode: ~1
-# sample) can miss the brief boosts to ~1800 MHz the power controller grants between capped ~1245 MHz stretches.
-# sgemm_run1 job-0195 logged 1320 MHz while its trials ran partly boosted; a t_min from that clock can reject an
-# honest kernel. The max boost clock never under-estimates, so REJECT/REVIEW can't fire on honest work.
-MAX_SM_CLOCK_MHZ = 1845
 
 # --- candidate limits ---
 MAX_SOURCE_BYTES = 100 * 1024
@@ -54,7 +38,6 @@ TRIALS_QUICK = 100
 TRIALS_SLOW = 10
 SLOW_FACTOR = 10.0                   # first warmup > 10x baseline -> SLOW
 RECHECK_FRACTION = 0.10
-L2_FLUSH_BYTES = 32 * 1024 * 1024
 TIMER_MISMATCH_HI = 1.5
 CLOCK_SAMPLE_MS = 100
 CLOCK_DROP_FRACTION = 0.9

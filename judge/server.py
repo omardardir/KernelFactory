@@ -16,7 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 from mcp.server.mcpserver import MCPServer
 
-from judge import config, db, integrity, jobs, preflight
+from judge import config, db, gpu, integrity, jobs, preflight
 from judge.export import run_stats
 from judge.stats import median
 from judge.tasks.base import available_tasks, load_task
@@ -38,7 +38,7 @@ class Judge:
         self.running_since: float | None = None
         self.unfinished: dict[str, str] = {}     # job_id -> agent_id (preflight, queued or running)
         self.jobs_since_baseline = 0
-        self.pool = ProcessPoolExecutor(config.PREFLIGHT_WORKERS)
+        self.pool = ProcessPoolExecutor(config.PREFLIGHT_WORKERS, initializer=gpu.use, initargs=(gpu.active(),))
         self.stop = threading.Event()
         c = db.connect()
         n = c.execute("UPDATE jobs SET status='done', verdict='REJECT', category='INFRA', "
@@ -61,7 +61,7 @@ class Judge:
     def enqueue_baseline(self, task_name: str) -> str:
         c = db.connect()
         with self.lock:
-            for jid in self.queued:
+            for jid in [*self.queued, *([self.running] if self.running else [])]:
                 j = db.get_job(c, jid)
                 if j and j["kind"] == "baseline" and j["task"] == task_name:
                     return jid
@@ -198,9 +198,9 @@ def get_task(task: str) -> str:
         if t.bound == "memory":
             lines.append(f"- bench {key}: t_min = {nbytes / (bw * 1e9) * 1e3:.3f} ms ({nbytes / 1e6:.1f} MB moved)")
         else:
-            peak = config.CORES * 2 * config.MAX_SM_CLOCK_MHZ * 1e6
-            lines.append(f"- bench {key}: {flops / 1e9:.1f} GFLOP; t_min = {flops / peak * 1e3:.3f} ms at the "
-                         f"{config.MAX_SM_CLOCK_MHZ} MHz max boost clock (the speed-of-light rule uses this clock)")
+            g = gpu.active()
+            lines.append(f"- bench {key}: {flops / 1e9:.1f} GFLOP; t_min = {flops / g.peak_flops() * 1e3:.3f} ms at the "
+                         f"{g.max_sm_clock_mhz:g} MHz max boost clock (the speed-of-light rule uses this clock)")
         b = db.latest_baseline(c, t.name, key)
         if b:
             mem = f", memory at {b['mem_mhz']:.0f} MHz" if b["mem_mhz"] else ""
@@ -339,6 +339,8 @@ def main(argv=None):
     import atexit
     atexit.register(lambda: JUDGE.pool.shutdown(wait=False, cancel_futures=True))
     JUDGE.start()
+    g = gpu.active()
+    print(f"[judge] GPU {g.name}, profile {g.profile or 'none: verdicts get the flag UNCALIBRATED_GPU'}")
     print(f"[judge] manifest {JUDGE.manifest_sha[:12]}  data {config.DATA_DIR}")
     print(f"[judge] serving MCP on http://{a.host}:{a.port}/mcp", flush=True)
     mcp.run("streamable-http", host=a.host, port=a.port, streamable_http_path="/mcp")

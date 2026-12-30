@@ -39,7 +39,6 @@ class Softmax(Task):
     atol = 1e-7
     rtol = 1e-4
     deterministic = True
-    max_plausible_speedup = 2.15
     bound = "memory"
     launcher_constants = {}
 
@@ -66,6 +65,7 @@ class Softmax(Task):
         _c(16, (2, 100000), "x_off1", "normal+100"),
     ]
     bench_shapes = [(1024, 32768)]
+    shape_labels = ("R", "C")
     memo_case = Case("memo_256x8192", (256, 8192), "aligned", "normal", seed=9301)
     profile_case = Case("prof_8x1000", (8, 1000), "aligned", "normal", seed=9302)
 

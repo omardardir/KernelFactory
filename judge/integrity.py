@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 
-from judge import config
+from judge import config, gpu
 
 _EXT = {".py", ".md", ".json", ".toml"}
 _SKIP_DIRS = {"__pycache__", "cache", "tests"}
@@ -18,6 +18,9 @@ def manifest() -> dict[str, str]:
         if any(part in _SKIP_DIRS for part in rel.parts[:-1]):
             continue
         out[rel.as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
+    p = gpu.external_profile()              # it sets limits and bench shapes, so it is part of the judge
+    if p:
+        out[f"gpu profile {p.name}"] = hashlib.sha256(p.read_bytes()).hexdigest()
     return out
 
 

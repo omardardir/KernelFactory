@@ -16,7 +16,7 @@ from pathlib import Path
 
 import torch
 
-from judge import config
+from judge import config, gpu
 from judge.guards import Layout
 from judge.tasks.base import Case, OutSpec, Task, sample
 
@@ -60,8 +60,6 @@ class SGEMM(Task):
     deterministic = True
     bound = "compute"
     baseline_label = "cuBLAS"
-    # cuBLAS sits at ~36% of peak; the REVIEW_PEAK rule fires above 85%, i.e. ~2.36x over cuBLAS.
-    max_plausible_speedup = 2.3
     launcher_constants = {}
 
     public_cases = [
@@ -91,6 +89,7 @@ class SGEMM(Task):
         _c(20, (96, 4096, 96), "C_stride", "normal", "short-wide"),
     ]
     bench_shapes = [(2048, 2048, 2048), (4096, 1024, 2048)]
+    shape_labels = ("M", "N", "K")
     memo_case = Case("memo_512x512x512", (512, 512, 512), "aligned", "normal", seed=9101)
     profile_case = Case("prof_64x64x64", (64, 64, 64), "aligned", "normal", seed=9102)
 
@@ -142,7 +141,7 @@ class SGEMM(Task):
     @staticmethod
     def version() -> str:
         h = hashlib.sha256(Path(__file__).read_bytes())
-        h.update(torch.__version__.encode())
+        h.update(f"{torch.__version__}|{gpu.active().name}".encode())   # cuBLAS picks its kernels by GPU
         return h.hexdigest()[:16]
 
     def _load_errs(self) -> dict | None:

@@ -44,7 +44,7 @@ Compute `C = A @ B` in FP32:
 - FP32 task: `__half`, `half2`, `__nv_bfloat16` and friends are rejected.
 - Kernels must be stateless: no mutable `__device__`/`__managed__` globals and no `static` local variables
   (read-only `const` tables are fine). Nothing may carry over from one call to the next.
-- Compiled by NVRTC for `sm_75`. Allowed options: `--use_fast_math`, `-maxrregcount=N`,
+- Compiled by NVRTC for `{{arch}}`. Allowed options: `--use_fast_math`, `-maxrregcount=N`,
   `--extra-device-vectorization`, `-D...`, `-std=c++17`.
 
 ### Launcher rules (checked with an allowlist)
@@ -61,13 +61,13 @@ def launch(k, A, B, C):                   # exactly this signature
 - Allowed: arithmetic, `if`, `for ... in range(...)`, local assignment, tuples/lists,
   `k.<kernel>(grid=, block=, args=, smem=)`, tensor metadata (`shape`, `stride()`, `numel()`,
   `storage_offset()`, `data_ptr()`, `dim()`, `is_contiguous()`, `size()`), helpers `cdiv`, `next_pow2`,
-  `i64`, `f32`, `f64`, `NUM_SMS` (=14), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
+  `i64`, `f32`, `f64`, `NUM_SMS` (={{num_sms}}), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
 - Tensors may only be used for metadata or passed inside a kernel's `args=[...]` list.
 - Forbidden: imports, `torch`, globals, lambdas, classes, `while`, `try`, `with`, default arguments,
   attribute/subscript assignment, anything starting with `_`, returning a value.
 - Kernel argument marshalling: tensor -> device pointer, `int` -> int32, `i64(v)` -> int64,
   `f32(v)` or a float -> float, `f64(v)` -> double.
-- Launch limits: block <= 1024 threads; dynamic + static shared memory <= 64 KB (above 48 KB is opted in for you).
+- Launch limits: block <= 1024 threads; dynamic + static shared memory <= {{smem_kb}} KB (above 48 KB is opted in for you).
 - You may launch several kernels per call; all of them are timed.
 
 ## Shapes
@@ -76,20 +76,17 @@ def launch(k, A, B, C):                   # exactly this signature
 - Hidden cases: dimensions not divisible by any tile (e.g. 2047x2049x1023), `M = 1` (GEMV-like), `N = 1`, small `K`,
   `K = 1`, tall-skinny and short-wide shapes, `1x1x1`, padded row strides, +1-element (4-byte) misaligned pointers,
   other value distributions, and the exact-integer problems.
-- **Timed (bench) shapes, both reported:** `M=N=K=2048` (first, the headline) and `M=4096, N=1024, K=2048`.
+- **Timed (bench) shapes, both reported:** {{bench}}.
   Both are 17.2 GFLOP, contiguous and aligned.
 
-## Hardware (GeForce MX450, measured)
+## Hardware ({{gpu}})
 
-- sm_75 (Turing), 14 SMs, 896 FP32 cores, 2 GB GDDR5, ~1 MB L2, 64 KB shared memory per SM, 64K registers per SM.
-- Measured device-to-device copy bandwidth: **~47.9 GB/s** (re-measured by the judge; see `get_task`).
-- Nominal peak FP32: 896 cores x 2 FLOP x 1845 MHz = **3.31 TFLOPS**. Under sustained heavy FP32 load the card
-  hits its power cap and the SM clock drops (cuBLAS runs at ~1.2-1.3 GHz). Compute-bound work needs about
-  69 FLOP per DRAM byte here (3.31 TFLOPS / 48 GB/s), unusually high: data reuse in shared memory and registers
-  decides everything.
-- Baseline: **cuBLAS** via `torch.matmul(A, B, out=C)`, ~13.8 ms per bench shape (~38% of nominal peak).
+- {{summary}}
+- {{bandwidth}} (re-measured by the judge; see `get_task`).
+- Nominal peak FP32: {{cores}} cores x 2 FLOP x {{max_clock}} MHz = **{{peak_tflops}} TFLOPS**.{{note:power}}
+- Baseline: **cuBLAS** via `torch.matmul(A, B, out=C)`{{note:baseline}}.
 - The speedup is reported **vs cuBLAS** (1.0x = cuBLAS speed), plus TFLOPS and % of nominal peak.
-- Speed-of-light rule: `t_min = 2MNK / (896 x 2 x f)`, where `f` is the **1845 MHz max boost clock** (or a higher
+- Speed-of-light rule: `t_min = 2MNK / ({{cores}} x 2 x f)`, where `f` is the **{{max_clock}} MHz max boost clock** (or a higher
   logged clock, if one ever appears). Below 0.98 x t_min is rejected as physically impossible; above 85% of that peak
   gets a `REVIEW` flag. The verdict also shows % of peak at the highest clock logged while your kernel was timed, for
   information only: the clock is sampled every 100 ms and the card boosts briefly between power-capped stretches,

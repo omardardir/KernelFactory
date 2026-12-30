@@ -99,9 +99,6 @@ class Attention(Task):
     deterministic = True
     bound = "compute"
     baseline_label = "SDPA"
-    # MX450 (2026-12-16): SDPA 19.45 ms (fmha_cutlassF_f32_aligned_64x64_rf_sm75) = 27% of nominal peak; t_min
-    # 5.20 ms at 1845 MHz. The REVIEW_PEAK rule fires above 85% of peak, i.e. ~3.2x over SDPA.
-    max_plausible_speedup = 3.2
     launcher_constants = {}
 
     public_cases = [

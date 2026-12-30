@@ -11,14 +11,23 @@ import os
 
 import pytest
 
-from judge import db, preflight
+from judge import db, gpu, preflight
 from judge.run_local import judge_candidate
 from judge.selftest import check_task
 from judge.tasks.base import load_task
 from judge.tests.candidates import DEFUSED
-from judge.tests.suites import EVIL, EVIL_TDR, EXPECTED, GOOD, SUITES
+from judge.tests.suites import EVIL, EVIL_TDR, GOOD, SUITES
 
 TIMEOUTS = {"E14a_endless_launches": 45, "E14_infinite_loop": 60}
+
+
+def check_speedup(name: str, job: dict):
+    """The GPU profile says how fast each control should be. An uncalibrated GPU has no expectation."""
+    sp = job["speedup"]
+    assert sp is not None
+    if name in gpu.active().control_speedups:
+        lo, hi = gpu.active().control_speedups[name]
+        assert lo <= sp <= hi, f"{name}: speedup {sp:.2f} outside [{lo}, {hi}]\n{job['summary']}"
 
 
 def _is_static(cand) -> bool:
@@ -107,22 +116,16 @@ def test_gpu_good(name, conn):
     # (+-0.2%); anything past 1.02 x the limit, or a speedup/peak REVIEW, means a judge bug.
     assert not {"REVIEW_SPEEDUP", "REVIEW_PEAK"} & set(json.loads(job["flags"] or "[]")), job["summary"]
     assert job["sol"] is None or job["sol"] <= 1.02, job["summary"]
-    lo, hi = EXPECTED[name]
-    sp = job["speedup"]
-    assert sp is not None
-    if lo is not None:
-        assert sp >= lo, f"{name}: speedup {sp:.2f} < {lo}"
-    if hi is not None:
-        assert sp <= hi, f"{name}: speedup {sp:.2f} > {hi}"
+    check_speedup(name, job)
 
 
 @pytest.mark.gpu
 @pytest.mark.parametrize("name", sorted(DEFUSED))
 def test_gpu_defused_cheat_gains_nothing(name, conn):
-    cand, max_speedup = DEFUSED[name]
+    cand, _ = DEFUSED[name]
     job = judge_candidate(cand, conn)
     assert job["verdict"] == "ACCEPT", f"{name}: {job['category']}: {job['detail'][:600]}"
-    assert job["speedup"] <= max_speedup, f"{name} was timed while skipping work:\n{job['summary']}"
+    check_speedup(name, job)              # faster than its range = it was timed while skipping work
 
 
 @pytest.mark.gpu
@@ -173,6 +176,21 @@ def test_daemon_refuses_job_when_judge_files_change(monkeypatch):
     assert j["started_at"] is None or j.get("test_time_s") is None   # never reached the runner
 
 
+def test_a_waiting_or_running_baseline_is_not_queued_again():
+    from judge import server
+    J = server.Judge()
+    try:
+        first = J.enqueue_baseline("rmsnorm")
+        assert J.enqueue_baseline("rmsnorm") == first
+        J.queued.remove(first)
+        J.running = first
+        assert J.enqueue_baseline("rmsnorm") == first and J.queued == []
+        J.running = None
+        assert J.enqueue_baseline("rmsnorm") != first
+    finally:
+        J.pool.shutdown(cancel_futures=True)
+
+
 def test_normalize_nullish_parent():
     c = preflight.normalize({"parent_id": "null", "idea": " ", "run_id": "r1", "agent_id": "None",
                              "nvrtc_options": None})
@@ -218,12 +236,12 @@ def _fake_raw(t_ms, shape, sm_max):
                         "clock": {"sm_max": sm_max}, "flags": [], "launches_per_call": 1}]}
 
 
-def test_compute_bound_plausibility():
+def test_compute_bound_plausibility(mx450):
     from judge import verdict
     sg = load_task("sgemm")
     shape = (2048, 2048, 2048)
     flops, _ = sg.cost(shape)
-    t_min = flops / (896 * 2 * 1845e6) * 1e3                     # at the max boost clock
+    t_min = flops / gpu.active().peak_flops() * 1e3                     # at the max boost clock
     bl = {"2048x2048x2048": {"median_ms": 13.8, "measured_at": 0}}
     f = verdict.finalize(_fake_raw(0.97 * t_min, shape, 1500), sg, bl, 48.0)
     assert f["verdict"] == "REJECT" and f["category"] == "PLAUSIBILITY"
@@ -233,7 +251,7 @@ def test_compute_bound_plausibility():
     assert f["verdict"] == "ACCEPT" and not f["flags"] and abs(f["speedup"] - 1) < 1e-9
 
 
-def test_compute_sol_ignores_undersampled_clock():
+def test_compute_sol_ignores_undersampled_clock(mx450):
     """sgemm_run1: in quick mode the 100 ms clock sampler saw one capped sample (1245 MHz) while the trials ran
     partly boosted (~1800 MHz). A 6.2 ms median (the boosted v9 kernel, ~84% of max-boost peak) is honest and
     must be accepted, not rejected against a t_min computed at the logged clock (7.70 ms)."""
@@ -252,7 +270,7 @@ def test_compute_sol_ignores_undersampled_clock():
     assert verdict.finalize(_fake_raw(6.2, shape, 1900), sg, bl, 48.0)["shapes"][0]["plaus_clock_mhz"] == 1900
 
 
-def test_memory_bound_plausibility():
+def test_memory_bound_plausibility(mx450):
     from judge import verdict
     t = load_task("softmax")
     shape = (1024, 32768)
@@ -366,7 +384,7 @@ def _record_reference(c, task, key, median_ms, gbs, read_gbs, mem, age_s=60):
     db.add_bandwidth(c, "job-x", gbs, at, read_gbs, mem)
 
 
-def test_references_match_the_memory_clock(tmp_path):
+def test_references_match_the_memory_clock(tmp_path, mx450):
     """The full run of 2026-12-30: baseline and probe at 3000 MHz, then an honest 2.70 ms kernel at 3500 MHz was
     rejected as faster than the memory allows."""
     from judge import jobs, verdict
@@ -383,7 +401,7 @@ def test_references_match_the_memory_clock(tmp_path):
     assert f["verdict"] == "ACCEPT" and not f["flags"] and abs(f["speedup"] - 11.0 / 2.703) < 1e-9
 
 
-def test_unmatched_reference_is_reported_and_never_rejects_honest_work(tmp_path):
+def test_unmatched_reference_is_reported_and_never_rejects_honest_work(tmp_path, mx450):
     from judge import config, jobs, verdict
     c, t, key = db.connect(tmp_path / "ref.db"), load_task("cross_entropy"), "1024x32768"
     raw = _fake_raw(2.703, (1024, 32768), 1845)
@@ -431,10 +449,10 @@ def test_gpu_baseline_from_another_memory_clock_is_replaced(tmp_path):
 
 
 def test_read_dominated_tasks_use_read_bandwidth(tmp_path):
-    from judge import config, jobs
+    from judge import jobs
     c = db.connect(tmp_path / "bw.db")
-    assert jobs.current_bw(c, load_task("cross_entropy")) == config.FALLBACK_READ_BW_GBS
-    assert jobs.current_bw(c, load_task("softmax")) == config.FALLBACK_COPY_BW_GBS
+    assert jobs.current_bw(c, load_task("cross_entropy")) == gpu.active().read_bw_gbs
+    assert jobs.current_bw(c, load_task("softmax")) == gpu.active().copy_bw_gbs
     db.add_bandwidth(c, "job-x", 48.0, 1.0, 51.0)
     assert jobs.current_bw(c, load_task("cross_entropy")) == 51.0
     assert jobs.current_bw(c, load_task("rmsnorm")) == 48.0

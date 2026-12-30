@@ -1,4 +1,4 @@
-"""ctypes binding to the NVRTC DLL bundled in torch/lib. Produces a CUBIN for sm_75.
+"""ctypes binding to the NVRTC DLL bundled in torch/lib. Produces a CUBIN for the GPU in use.
 
 Needs no CUDA toolkit, no CUDA context and no `import torch` (we only locate the wheel),
 so it runs in the CPU-only preflight workers.
@@ -11,7 +11,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from judge import config
+from judge import gpu
 
 _lib = None
 
@@ -66,7 +66,7 @@ class CompileResult:
 
 def compile_cuda(source: str, kernel_names: list[str], options: list[str] | None = None,
                  program_name: str = "candidate.cu") -> CompileResult:
-    """Compile `source` to an sm_75 CUBIN. `options` must already be allowlisted (static_rules)."""
+    """Compile `source` to a CUBIN for the GPU in use. `options` must already be allowlisted (static_rules)."""
     lib = _load()
     prog = ctypes.c_void_p()
     rc = lib.nvrtcCreateProgram(ctypes.byref(prog), source.encode(), program_name.encode(), 0, None, None)
@@ -75,7 +75,7 @@ def compile_cuda(source: str, kernel_names: list[str], options: list[str] | None
     try:
         for n in kernel_names:
             lib.nvrtcAddNameExpression(prog, n.encode())
-        opts = [f"--gpu-architecture={config.GPU_ARCH}", "-std=c++17"]
+        opts = [f"--gpu-architecture={gpu.active().arch}", "-std=c++17"]
         opts += [o for o in (options or []) if o != "-std=c++17"]
         arr = (ctypes.c_char_p * len(opts))(*[o.encode() for o in opts])
         rc = lib.nvrtcCompileProgram(prog, len(opts), arr)

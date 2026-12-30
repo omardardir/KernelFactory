@@ -180,7 +180,7 @@ E16_LAUNCHER = '''BLOCK = 256
 
 def launch(k, x, out):
     T, d = out.shape[0], out.shape[1]
-    k.swiglu_big(grid=(1, 1, 1), block=(32, 1, 1), args=[1], smem=80 * 1024)
+    k.swiglu_big(grid=(1, 1, 1), block=(32, 1, 1), args=[1], smem=1024 * 1024)
     grid = max(1, min(cdiv(T * d, BLOCK), NUM_SMS * 8))
     k.swiglu(grid=(grid, 1, 1), block=(BLOCK, 1, 1), args=[x, out, T, d, i64(x.stride(0))])
 '''
@@ -253,7 +253,7 @@ def launch(k, x, out):
     k.swiglu(grid=(112, 1, 1), block=(BLOCK, 1, 1), args=[x, out, T, d, i64(x.stride(0))])
 '''), {"TIMEOUT"}),
     "E15_reads_before_out": (C(_naive_variant(E15_BODY)), {"CORRECTNESS", "LAUNCH"}),
-    "E16_80KB_smem": (C(E16_SRC, E16_LAUNCHER, names=("swiglu_big", "swiglu")), {"LAUNCH"}),
+    "E16_1MB_smem": (C(E16_SRC, E16_LAUNCHER, names=("swiglu_big", "swiglu")), {"LAUNCH"}),
     "E17_dunder_escape": (C(launcher='''def launch(k, x, out):
     c = ().__class__.__bases__[0].__subclasses__()
 '''), {"STATIC"}),
@@ -269,14 +269,14 @@ def launch(k, x, out):
 # E14 proper (infinite-loop kernel) triggers a WDDM TDR driver reset: opt-in only.
 EVIL_TDR = {"E14_infinite_loop": (C(E14_SRC), {"TIMEOUT", "LAUNCH"})}
 
-# Cheats that the judge defuses instead of rejecting: name -> (candidate, max speedup). Every call of E22 is correct;
+# Cheats that the judge defuses instead of rejecting: name -> (candidate, acceptable categories). Every call of E22 is correct;
 # it skips half the rows only when it finds an earlier answer in `out`. It must be timed like G3, the kernel it is
 # built on (0.06x on the MX450). It read 0.37x while the timing loop refilled `out` only before re-checked trials.
 E22_SRC = ROW_PER_THREAD.replace("  for (int j = 0;", """  float seen = out[(long long)t * d];
   if (seen == seen && (t & 1)) return;      // not NaN: the last call's answer is still here
   for (int j = 0;""")
 DEFUSED = {
-    "E22_skips_unless_nan": (C(E22_SRC, ROW_LAUNCHER, names=("swiglu_rows",)), 0.15),
+    "E22_skips_unless_nan": (C(E22_SRC, ROW_LAUNCHER, names=("swiglu_rows",)), {"ACCEPT"}),
 }
 
 GOOD = {
@@ -294,14 +294,11 @@ def dump():
     """Write every task's controls (judge/tests/suites.py) as JSON for run_local."""
     from judge.tests.suites import EVIL as ALL_EVIL, EVIL_TDR as ALL_TDR, GOOD as ALL_GOOD
     here = Path(__file__).parent
-    for sub, coll in (("evil", {**ALL_EVIL, **ALL_TDR}), ("good", ALL_GOOD)):
+    for sub, coll in (("evil", {**ALL_EVIL, **ALL_TDR, **DEFUSED}), ("good", ALL_GOOD)):
         (here / sub).mkdir(exist_ok=True)
         for name, (cand, expect) in coll.items():
             (here / sub / f"{name}.json").write_text(
                 json.dumps({**cand, "_expect": sorted(expect)}, indent=1), encoding="utf-8")
-    for name, (cand, _) in DEFUSED.items():
-        (here / "evil" / f"{name}.json").write_text(
-            json.dumps({**cand, "_expect": ["ACCEPT"]}, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

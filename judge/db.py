@@ -6,7 +6,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-from judge import config
+from judge import config, gpu
 from judge.clocklog import same_mem_clock
 
 SCHEMA = """
@@ -24,10 +24,12 @@ CREATE TABLE IF NOT EXISTS jobs (
 CREATE INDEX IF NOT EXISTS jobs_run ON jobs(run_id, agent_id);
 CREATE TABLE IF NOT EXISTS baselines (
   id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, task TEXT, shape_key TEXT,
-  median_ms REAL, ci_lo_ms REAL, ci_hi_ms REAL, measured_at REAL, result TEXT
+  median_ms REAL, ci_lo_ms REAL, ci_hi_ms REAL, measured_at REAL, result TEXT,
+  gpu TEXT
 );
 CREATE TABLE IF NOT EXISTS bandwidth_probes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, gbs REAL, measured_at REAL, read_gbs REAL, mem_mhz REAL
+  id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, gbs REAL, measured_at REAL, read_gbs REAL, mem_mhz REAL,
+  gpu TEXT
 );
 CREATE TABLE IF NOT EXISTS clock_samples (
   job_id TEXT, shape_key TEXT, t REAL, sm REAL, mem REAL, temp REAL, reasons INTEGER, util REAL
@@ -58,6 +60,9 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
             c.execute("ALTER TABLE bandwidth_probes ADD COLUMN read_gbs REAL")
         if "mem_mhz" not in cols:                        # databases from before memory clocks were matched
             c.execute("ALTER TABLE bandwidth_probes ADD COLUMN mem_mhz REAL")
+        for table in ("baselines", "bandwidth_probes"):      # databases from before more than one GPU was supported
+            if "gpu" not in {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN gpu TEXT")
     conns[key] = c
     return c
 
@@ -118,27 +123,30 @@ def _latest_at_mem_clock(rows, mem_mhz: float | None) -> dict | None:
     return None
 
 
+# References are stored and looked up per GPU, so timings from another card in this machine are never compared.
+
 def latest_baseline(c, task: str, shape_key: str, mem_mhz: float | None = None, since: float = 0) -> dict | None:
     return _latest_at_mem_clock(
         c.execute("SELECT *, json_extract(result, '$.clock.mem') AS mem_mhz FROM baselines "
-                  "WHERE task=? AND shape_key=? AND measured_at>=? ORDER BY measured_at DESC",
-                  (task, shape_key, since)), mem_mhz)
+                  "WHERE gpu=? AND task=? AND shape_key=? AND measured_at>=? ORDER BY measured_at DESC",
+                  (gpu.active().name, task, shape_key, since)), mem_mhz)
 
 
 def latest_bandwidth(c, mem_mhz: float | None = None, since: float = 0) -> dict | None:
     return _latest_at_mem_clock(
-        c.execute("SELECT * FROM bandwidth_probes WHERE measured_at>=? ORDER BY measured_at DESC", (since,)), mem_mhz)
+        c.execute("SELECT * FROM bandwidth_probes WHERE gpu=? AND measured_at>=? ORDER BY measured_at DESC",
+                  (gpu.active().name, since)), mem_mhz)
 
 
 def add_baseline(c, job_id, task, shape_key, summ: dict, measured_at: float, result: dict):
-    c.execute("INSERT INTO baselines (job_id, task, shape_key, median_ms, ci_lo_ms, ci_hi_ms, measured_at, result) "
-              "VALUES (?,?,?,?,?,?,?,?)", (job_id, task, shape_key, summ["median"], summ["ci_lo"], summ["ci_hi"],
-                                          measured_at, json.dumps(result, default=str)))
+    c.execute("INSERT INTO baselines (job_id, task, shape_key, median_ms, ci_lo_ms, ci_hi_ms, measured_at, result, gpu) "
+              "VALUES (?,?,?,?,?,?,?,?,?)", (job_id, task, shape_key, summ["median"], summ["ci_lo"], summ["ci_hi"],
+                                          measured_at, json.dumps(result, default=str), gpu.active().name))
 
 
 def add_bandwidth(c, job_id, gbs, measured_at, read_gbs=None, mem_mhz=None):
-    c.execute("INSERT INTO bandwidth_probes (job_id, gbs, measured_at, read_gbs, mem_mhz) VALUES (?,?,?,?,?)",
-              (job_id, gbs, measured_at, read_gbs, mem_mhz))
+    c.execute("INSERT INTO bandwidth_probes (job_id, gbs, measured_at, read_gbs, mem_mhz, gpu) VALUES (?,?,?,?,?,?)",
+              (job_id, gbs, measured_at, read_gbs, mem_mhz, gpu.active().name))
 
 
 def add_clock_samples(c, job_id, shape_key, samples: list[dict]):

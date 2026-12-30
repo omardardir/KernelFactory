@@ -1,0 +1,89 @@
+# GeForce MX450 (laptop, 2 GB, WDDM). Probed 2026-12-07, calibrated by calib-20261207-094210 and later runs.
+match = ["NVIDIA GeForce MX450"]
+summary = """
+sm_75 (Turing), 14 SMs, 896 FP32 cores, 2 GB GDDR5, ~1 MB L2, 64 KB shared memory per SM, 64K registers per SM."""
+
+[gpu]
+name = "NVIDIA GeForce MX450"
+arch = "sm_75"
+num_sms = 14
+cores = 896
+smem_optin_limit = 65536
+threads_per_sm = 1024
+memory_bytes = 2147221504
+l2_flush_bytes = 33554432
+# Max boost clock, from the calibration runs. nvidia-smi's clocks.max.sm says 2100 MHz, well above it.
+# The compute-bound speed-of-light rule uses max(this, highest logged clock): nvidia-smi samples every 100 ms, so a
+# short timing window can miss the brief boosts to ~1800 MHz the power controller grants between capped ~1245 MHz
+# stretches (sgemm_run1 job-0195 logged 1320 MHz while its trials ran partly boosted).
+max_sm_clock_mhz = 1845
+copy_bw_gbs = 47.9          # M5: 47.89 GB/s, CV 0.13%
+# Read-only traffic is faster than any read+write mix on this GDDR5 bus (no read/write turnarounds): a float4
+# streaming reduction reads at 51.3 GB/s (M7, 2026-12-15).
+read_bw_gbs = 51.3
+
+[tasks.swiglu]
+max_plausible_speedup = 1.8
+[tasks.swiglu.notes]
+summary = """
+sm_75 (Turing), 14 SMs, 896 FP32 cores, 2 GB GDDR5, ~1 MB L2, 64 KB shared memory per SM."""
+baseline = ", ~14 ms"
+
+[tasks.sgemm]
+max_plausible_speedup = 2.3     # cuBLAS sits at ~36% of peak; REVIEW_PEAK fires above 85%, i.e. ~2.36x over cuBLAS
+[tasks.sgemm.notes]
+baseline = ", ~13.8 ms per bench shape (~38% of nominal peak)"
+power = """
+ Under sustained heavy FP32 load the card
+  hits its power cap and the SM clock drops (cuBLAS runs at ~1.2-1.3 GHz). Compute-bound work needs about
+  69 FLOP per DRAM byte here (3.31 TFLOPS / 48 GB/s), unusually high: data reuse in shared memory and registers
+  decides everything."""
+
+[tasks.cross_entropy]
+max_plausible_speedup = 4.3
+[tasks.cross_entropy.notes]
+baseline = ", ~11 ms"
+
+[tasks.softmax]
+max_plausible_speedup = 2.15
+[tasks.softmax.notes]
+baseline = ", ~11 ms"
+
+[tasks.rmsnorm]
+max_plausible_speedup = 1.65
+[tasks.rmsnorm.notes]
+baseline = ", ~8.4 ms"
+
+[tasks.attention]
+# SDPA 19.45 ms (fmha_cutlassF_f32_aligned_64x64_rf_sm75, 2026-12-16) = 27% of nominal peak; t_min 5.20 ms at
+# 1845 MHz. REVIEW_PEAK fires above 85% of peak, i.e. ~3.2x over SDPA.
+max_plausible_speedup = 3.2
+[tasks.attention.notes]
+summary = """
+sm_75 (Turing), 14 SMs, 896 FP32 cores, no tensor cores, 2 GB GDDR5, ~1 MB L2, 64 KB shared memory per SM,
+  64K registers per SM."""
+power = """
+ Under sustained load the
+  card is power-capped and runs nearer 1250 MHz."""
+
+# Speedup range each positive control must land in (judge self-tests). E22 is a defused cheat, see candidates.py.
+[control_speedups]
+G1_naive_fused = [1.45, 1.8]
+G2_vllm_act_and_mul = [1.3, 1.8]
+G3_row_per_thread = [0, 1.0]            # slower than eager, still ACCEPT
+G4_float4_streaming = [1.5, 1.8]
+E22_skips_unless_nan = [0, 0.15]
+SG1_naive = [0, 0.5]
+SG2_tiled32 = [0, 0.6]
+SG3_reg4x4 = [0.15, 1.5]
+XG1_thread_per_row = [0, 1.5]
+XG2_block_two_pass = [1.2, 3.5]
+XG3_block_online = [1.5, 4.3]
+SMG1_block_three_pass = [0.6, 1.4]
+SMG2_split_rows_ws = [0.6, 2.15]
+RNG1_thread_per_row = [0, 0.5]
+RNG2_block_per_row = [0.7, 1.65]
+AG1_naive_row_per_thread = [0, 0.1]     # SDPA 19.45 ms: naive 0.01x, tiled 0.90x, fast-math 0.90x, split-KV 0.75x
+AG2_flash_tiled = [0.6, 1.3]
+AG3_flash_fast_math = [0.6, 1.3]
+AG4_split_kv_ws = [0.5, 1.1]

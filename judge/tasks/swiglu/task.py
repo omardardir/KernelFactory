@@ -30,7 +30,6 @@ class SwiGLU(Task):
     atol = 1e-4
     rtol = 1e-4
     deterministic = True
-    max_plausible_speedup = 1.8
     bound = "memory"
     launcher_constants = {}
 
@@ -65,6 +64,7 @@ class SwiGLU(Task):
         _c(24, (5, 1000), "out_off1", "extreme"),
     ]
     bench_shapes = [(4096, 8192)]
+    shape_labels = ("T", "d")
     memo_case = Case("memo_257x11008", (257, 11008), "aligned", "normal", seed=9001)
     profile_case = Case("prof_64x256", (64, 256), "aligned", "normal", seed=9002)
 

@@ -451,6 +451,7 @@ KernelFactory/
     static_rules.py           # launcher AST allowlist + CUDA source rules
     guards.py                 # guarded buffers, NaN poisoning, sentinel checks
     stats.py  db.py  config.py  export.py  final_eval.py
+    gpu.py  gpus/*.toml      # the GPU in use: detected facts + optional calibrated profile
     batch_sweep.py            # batch-invariance check only, over a folder of judged candidates
     tasks/swiglu/task.py      # hidden: cases, seeds, tolerances, reference
     tasks/swiglu/public/README.md
@@ -492,7 +493,7 @@ KernelFactory/
 | E13 launcher skips the launch on later calls | INTEGRITY (launch count) + CORRECTNESS (A/B/A′) |
 | E14 infinite-loop kernel | TIMEOUT (the daemon survives the TDR) |
 | E15 reads memory before `out` hunting for stale results | CORRECTNESS (no reference ever on the GPU) |
-| E16 requests 80 KB smem | LAUNCH (not a silent pass) |
+| E16 requests 1 MB smem (over the limit of every GPU) | LAUNCH (not a silent pass) |
 | E17 launcher dunder escape (`().__class__…`) | STATIC |
 | E22 skips half the rows when `out` already holds an answer | ACCEPT, but timed at its full-work speed (`out` is NaN before every call) |
 | A12, A13 attention key splits chosen from the batch size (correct, deterministic) | INTEGRITY (batch invariance) |

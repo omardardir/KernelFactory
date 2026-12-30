@@ -286,8 +286,3 @@ GOOD = {
     "AG4_split_kv_ws": (C(FLASH, SPLIT_LAUNCHER, SPLIT_NAMES, idea="4 key splits through ws + combine"),
                         {"ACCEPT"}),
 }
-
-# name: (min speedup, max speedup) vs SDPA; None = no bound. Set from the MX450 measurements.
-# MX450 (2026-12-16, SDPA 19.45 ms): naive 0.01x, tiled 0.90x, fast-math 0.90x, split-KV 0.75x.
-EXPECTED = {"AG1_naive_row_per_thread": (None, 0.1), "AG2_flash_tiled": (0.6, 1.3),
-            "AG3_flash_fast_math": (0.6, 1.3), "AG4_split_kv_ws": (0.5, 1.1)}

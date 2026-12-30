@@ -6,7 +6,7 @@ import threading
 import time
 from datetime import datetime
 
-from judge import config
+from judge import config, gpu
 
 FIELDS = "timestamp,clocks.sm,clocks.mem,temperature.gpu,clocks_event_reasons.active,utilization.gpu"
 
@@ -27,9 +27,10 @@ class ClockLogger:
         self._thread = None
 
     def __enter__(self):
+        uuid = gpu.active().uuid
         try:
             self._proc = subprocess.Popen(
-                ["nvidia-smi", f"--query-gpu={FIELDS}", "--format=csv,noheader,nounits",
+                ["nvidia-smi", *(["-i", uuid] if uuid else []), f"--query-gpu={FIELDS}", "--format=csv,noheader,nounits",
                  f"-lms", str(self.interval_ms)],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

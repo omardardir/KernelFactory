@@ -1,7 +1,7 @@
 """The `k` object handed to candidate launchers: a thin judge-owned wrapper around cuLaunchKernel.
 
 - launches only on torch's current stream (no stream argument exists)
-- validates block <= 1024 threads, grid limits, smem <= 64 KB (opts in above 48 KB)
+- validates block <= 1024 threads, grid limits, smem within the GPU's per-block limit (opts in above 48 KB)
 - counts launches and records grid/block/smem
 - in correctness mode, synchronizes and checks for errors after every launch
 - marshals int -> int32, i64() -> int64, f32()/float -> float, f64() -> double, tensors -> device pointers
@@ -12,7 +12,7 @@ import ctypes
 
 import torch
 
-from judge import config
+from judge import config, gpu
 from judge import cuda_driver as cu
 
 
@@ -93,9 +93,10 @@ class KernelProxy:
             raise LaunchError(f"grid {g} exceeds device limits")
         smem = int(smem)
         static = o.attrs[self._name]["static_smem"]
-        if smem < 0 or smem + static > config.SMEM_OPTIN_LIMIT:
+        limit = gpu.active().smem_optin_limit
+        if smem < 0 or smem + static > limit:
             raise LaunchError(f"{smem} B dynamic + {static} B static shared memory exceeds "
-                              f"{config.SMEM_OPTIN_LIMIT} B")
+                              f"{limit} B")
         if smem + static > config.SMEM_DEFAULT_LIMIT and smem > self._smem_optin:
             cu.check(cu.lib().cuFuncSetAttribute(self._func, cu.CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES,
                                                  smem), "cuFuncSetAttribute")
@@ -160,6 +161,6 @@ class KernelSet:
                 threads = b[0] * b[1] * b[2]
                 blocks = cu.occupancy(self._proxies[name]._func, threads, smem)
                 r.update(grid=list(g), block=list(b), dyn_smem=smem, blocks_per_sm=blocks,
-                         occupancy=round(min(1.0, blocks * threads / 1024), 3))
+                         occupancy=round(min(1.0, blocks * threads / gpu.active().threads_per_sm), 3))
             out[name] = r
         return out

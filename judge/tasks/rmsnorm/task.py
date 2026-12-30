@@ -37,7 +37,6 @@ class RMSNorm(Task):
     atol = 1e-4
     rtol = 1e-4
     deterministic = True
-    max_plausible_speedup = 1.65
     bound = "memory"
     baseline_label = "F.rms_norm"
     launcher_constants = {"EPS": EPS}
@@ -63,6 +62,7 @@ class RMSNorm(Task):
         _c(14, (2, 100000), "aligned", "normal", extra="very long rows"),
     ]
     bench_shapes = [(8192, 4096)]
+    shape_labels = ("R", "H")
     memo_case = Case("memo_512x4096", (512, 4096), "aligned", "normal", seed=9401)
     profile_case = Case("prof_16x1000", (16, 1000), "aligned", "normal", seed=9402)
 

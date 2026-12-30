@@ -20,7 +20,7 @@ import json
 import math
 import time
 
-from judge import config, db, integrity, jobs
+from judge import config, db, gpu, integrity, jobs
 from judge.run_local import judge_candidate
 from judge.stats import median
 from judge.tasks.base import load_task
@@ -124,8 +124,9 @@ def checks(report: dict, task) -> list[dict]:
         f"max SoL any mode {sol_max:.4f}; reject above {1 / config.MEM_REJECT_SOL:.3f}",
         f"max SoL < 1/{config.MEM_REJECT_SOL} - 0.05")
     sp = max(S[k]["speedup_max"] for k in S if k != "eager" and S[k]["speedup_max"])
-    add("speedups below the REVIEW cap", sp < task.max_plausible_speedup, f"max {sp:.3f}x",
-        f"< {task.max_plausible_speedup}x")
+    if task.max_plausible_speedup:
+        add("speedups below the REVIEW cap", sp < task.max_plausible_speedup, f"max {sp:.3f}x",
+            f"< {task.max_plausible_speedup}x")
     unstable = sum(S[k]["flags"].get("CLOCK_UNSTABLE", 0) for k in S if k.endswith(":full"))
     nfull = sum(S[k]["n"] for k in S if k.endswith(":full"))
     add("clock stable in full mode", unstable == 0, f"{unstable}/{nfull} runs CLOCK_UNSTABLE", "0")
@@ -140,6 +141,7 @@ def checks(report: dict, task) -> list[dict]:
 
 def to_markdown(rep: dict) -> str:
     L = [f"# Calibration {rep['run_id']}", "",
+         f"{rep['gpu']['name']}, GPU profile {rep['gpu']['profile'] or 'none'}.", "",
          f"{rep['rounds']} interleaved rounds, {time.strftime('%Y-%m-%d %H:%M', time.localtime(rep['started']))}, "
          f"{rep['elapsed_s'] / 60:.1f} min. Every job ran in a fresh process through the normal judge path.", "",
          "## Checks", "", "| Check | Result | Value | Rule |", "|---|---|---|---|"]
@@ -200,7 +202,7 @@ def main(argv=None):
         xs = [x.get(key) for x in bws if x.get(key)]
         return {"mean": _mean(xs), "cv_pct": 100 * (_cv(xs) or 0), "values": xs}
 
-    rep = {"run_id": run_id, "rounds": a.rounds, "started": t0, "elapsed_s": time.time() - t0,
+    rep = {"run_id": run_id, "gpu": gpu.active().to_dict(), "rounds": a.rounds, "started": t0, "elapsed_s": time.time() - t0,
            "series": series, "rows": rows,
            "bandwidth": {"torch_copy_gbs": bwstat("torch_copy_gbs"), "stream_copy_gbs": bwstat("stream_copy_gbs"), "add2_gbs": bwstat("add2_gbs"),
                          "used_gbs": bwstat("gbs")},

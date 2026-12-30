@@ -22,7 +22,7 @@ T_PROC = time.time()
 
 import torch  # noqa: E402
 
-from judge import config, guards  # noqa: E402
+from judge import config, gpu, guards  # noqa: E402
 from judge import cuda_driver as cu  # noqa: E402
 from judge.clocklog import ClockLogger, assess  # noqa: E402
 from judge.launch_proxy import KernelSet, LaunchError, i64  # noqa: E402
@@ -448,7 +448,7 @@ def time_shape(task, shape, k, launch, mode: str, baseline_ms: float | None, art
     case = task.bench_case(shape)
     inputs = task.make_inputs(case)
     bufs = CaseBuffers(task, case, inputs)
-    flush = torch.empty(config.L2_FLUSH_BYTES // 4, device="cuda")
+    flush = torch.empty(gpu.active().l2_flush_bytes // 4, device="cuda")
     ref = task.reference(to64(inputs))
     atol, rtol = task.tolerance(case, ref)
     k.sync_each = False
@@ -522,7 +522,7 @@ def load_candidate(job: dict, job_dir: Path, task, res: dict):
     except cu.CudaError as e:
         raise Reject("LAUNCH", f"module load failed: {e}")
     try:
-        launch = build_launcher(job["launcher"], task, config.NUM_SMS)
+        launch = build_launcher(job["launcher"], task, gpu.active().num_sms)
     except Exception as e:
         raise Reject("STATIC", f"launcher failed to load: {type(e).__name__}: {e}")
     res["stage_times"]["load_s"] = time.time() - t
@@ -656,7 +656,7 @@ def bandwidth_probe(trials: int = 50) -> dict:
         k.sync_each = False
         best = None
         for mult in (4, 8, 16, 32):
-            grid = config.NUM_SMS * mult
+            grid = gpu.active().num_sms * mult
             ms = time_it(lambda: k.stream_copy(grid=(grid,), block=(256,), args=[src, dst, i64(n // 4)]))
             if best is None or ms["median"] < best[1]["median"]:
                 best = (grid, ms)
@@ -670,7 +670,7 @@ def bandwidth_probe(trials: int = 50) -> dict:
         a_, b_, c_ = src[:h], src[h:], dst[:h]
         best = None
         for mult in (4, 8, 16, 32):
-            grid = config.NUM_SMS * mult
+            grid = gpu.active().num_sms * mult
             ms = time_it(lambda: k.add2(grid=(grid,), block=(256,), args=[a_, b_, c_, i64(h // 4)]))
             if best is None or ms["median"] < best[1]["median"]:
                 best = (grid, ms)
@@ -679,10 +679,10 @@ def bandwidth_probe(trials: int = 50) -> dict:
             raise RuntimeError("add2 probe produced a wrong result")
         out.update(add2_gbs=3 * h * 4 / (best[1]["median"] * 1e-3) / 1e9, add2_ms=best[1], add2_grid=best[0])
         # read-only probe (speed limit for read-dominated tasks, Task.traffic == "read"), all 256 MB of src
-        part = torch.zeros(4096, device="cuda")
+        part = torch.zeros(gpu.active().num_sms * 32, device="cuda")     # one entry per block of the largest grid
         best = None
         for mult in (4, 8, 16, 32):
-            grid = config.NUM_SMS * mult
+            grid = gpu.active().num_sms * mult
             ms = time_it(lambda: k.read_sum(grid=(grid,), block=(256,), args=[src, part, i64(n // 4)]))
             if best is None or ms["median"] < best[1]["median"]:
                 best = (grid, ms)
@@ -733,7 +733,7 @@ def run_baseline(job: dict, job_dir: Path, res: dict):
     st["bandwidth_s"] = time.time() - t
     t = time.time()
     res["baselines"] = []
-    flush = torch.empty(config.L2_FLUSH_BYTES // 4, device="cuda")
+    flush = torch.empty(gpu.active().l2_flush_bytes // 4, device="cuda")
     for shape in task.bench_shapes:
         case = task.bench_case(shape)
         inputs = task.make_inputs(case)
@@ -783,20 +783,29 @@ def run_baseline(job: dict, job_dir: Path, res: dict):
     res["status"] = "ok"
 
 
+def require_gpu(g: gpu.Gpu):
+    """The settings this job came with must belong to the GPU it landed on."""
+    uuid = f"GPU-{torch.cuda.get_device_properties(0).uuid}"
+    if g.uuid != uuid:
+        raise RuntimeError(f"job was prepared for {g.name} ({g.uuid or 'no device'}), but this process got {uuid}")
+
+
 def main():
     job_dir = Path(sys.argv[1])
     job = json.loads((job_dir / "job.json").read_text())
     res = {"job_id": job["job_id"], "kind": job["kind"], "task": job["task"], "mode": job.get("mode"),
            "stage_times": {}, "flags": []}
     try:
+        gpu.use(gpu.Gpu.from_dict(job["gpu"]))
         torch.cuda.init()
         torch.empty(1, device="cuda")
         torch.cuda.synchronize()
         cu.require_context()
+        require_gpu(gpu.active())
         res["stage_times"]["spawn_s"] = time.time() - job.get("spawn_t0", T_PROC)
         res["stage_times"]["import_s"] = time.time() - T_PROC
         res["env"] = {"gpu": torch.cuda.get_device_name(0), "torch": torch.__version__,
-                      "cuda": torch.version.cuda, "pid": os.getpid()}
+                      "cuda": torch.version.cuda, "gpu_profile": gpu.active().profile, "pid": os.getpid()}
         torch.cuda.reset_peak_memory_stats()
         if job["kind"] == "baseline":
             run_baseline(job, job_dir, res)

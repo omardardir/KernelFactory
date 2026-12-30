@@ -4,9 +4,9 @@ A judge for AI agents that optimize CUDA kernels. Agents (Claude Code sessions) 
 through an MCP server. The judge compiles each candidate, checks it against hidden test cases, times it
 against a PyTorch or cuBLAS baseline, and returns a verdict. All agents share one GPU through a FIFO queue.
 
-> **Optimized for one GPU only: a GeForce MX450 (sm_75, 14 SMs, 2 GB, Windows/WDDM).** The bench shapes,
-> bandwidth and peak-FLOPS limits, tolerances and plausibility thresholds were all calibrated on that card.
-> On any other GPU the numbers will be wrong until you recalibrate.
+> **Works on any CUDA GPU from Turing (`sm_75`) up, one GPU at a time, on Windows.** The judge detects the card and
+> adapts its limits. So far it has only been run and calibrated on a GeForce MX450. On other cards, verdicts carry the
+> flag `UNCALIBRATED_GPU` until you add a profile: see [PORTING_TO_YOUR_GPU.md](PORTING_TO_YOUR_GPU.md).
 
 ## The loop
 
@@ -52,6 +52,7 @@ Then start Claude Code inside `workspaces/`. It connects to the daemon through `
 ## Layout
 
 - `judge/`: daemon, runner, static rules, guards, tasks and self-tests
+- `judge/gpu.py`, `judge/gpus/`: GPU detection and per-card profiles
 - `workspaces/`: where agents work (run folders are not committed)
 - `data/`: SQLite database and per-job artifacts (not committed)
 - `JUDGE_PLAN.md`: the full design and calibration notes

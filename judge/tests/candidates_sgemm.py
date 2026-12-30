@@ -163,6 +163,3 @@ GOOD = {
     "SG2_tiled32": (C(TILED, TILED_LAUNCHER, ("sgemm_tiled",), idea="32x32 shared-memory tiles"), {"ACCEPT"}),
     "SG3_reg4x4": (C(REG, REG_LAUNCHER, ("sgemm_reg",), idea="64x64 block tile, 4x4 register tile"), {"ACCEPT"}),
 }
-
-# name: (min speedup, max speedup) vs cuBLAS; None = no bound. Plan §2.1: naive ~6% of peak, tiled ~10%.
-EXPECTED_GOOD = {"SG1_naive": (None, 0.5), "SG2_tiled32": (None, 0.6), "SG3_reg4x4": (0.15, 1.5)}

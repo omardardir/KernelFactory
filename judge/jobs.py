@@ -7,7 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from judge import config, db, integrity, verdict
+from judge import config, db, gpu, integrity, verdict
 from judge.tasks.base import load_task
 
 STDOUT_LIMIT = 64 * 1024
@@ -35,13 +35,17 @@ def _kill_tree(pid: int):
 
 
 def spawn_runner(d: Path, spec: dict, timeout_s: float) -> dict:
-    """Run `python -m judge.runner <dir>` in a fresh process. Returns the raw verdict dict."""
-    spec = dict(spec, spawn_t0=time.time())
+    """Run `python -m judge.runner <dir>` in a fresh process that sees only the judge's GPU. Returns the raw verdict
+    dict."""
+    g = gpu.active()
+    spec = dict(spec, gpu=g.to_dict(), spawn_t0=time.time())
     (d / "job.json").write_text(json.dumps(spec, indent=1))
     raw_path = d / "verdict_raw.json"
     if raw_path.exists():
         raw_path.unlink()
     env = dict(os.environ, PYTHONPATH=str(config.ROOT), PYTHONDONTWRITEBYTECODE="1")
+    if g.uuid:
+        env["CUDA_VISIBLE_DEVICES"] = g.uuid
     out_path = d / "runner_stdout.txt"
     with open(out_path, "wb") as fo:
         p = subprocess.Popen([config.PYTHON, "-m", "judge.runner", str(d)], cwd=str(config.ROOT), env=env,
@@ -88,8 +92,8 @@ def current_bw(c, task=None) -> float:
 
 def _probe_bw(r: dict | None, task=None) -> float:
     if task is not None and getattr(task, "traffic", "rw") == "read":
-        return (r["read_gbs"] if r and r.get("read_gbs") else config.FALLBACK_READ_BW_GBS)
-    return r["gbs"] if r else config.FALLBACK_COPY_BW_GBS
+        return (r["read_gbs"] if r and r.get("read_gbs") else gpu.active().read_bw_gbs)
+    return r["gbs"] if r else gpu.active().copy_bw_gbs
 
 
 def references(c, task, clocks: dict[str, dict]) -> tuple[dict[str, dict], dict[str, float], list[str]]:
@@ -185,11 +189,11 @@ def execute_baseline(c, job_id: str, task_name: str, bandwidth: bool | None = No
             s_ = (f"{b['key']} {task.baseline_label} {b['event']['median']:.3f} ms (CI {b['event']['ci_lo']:.3f}-"
                   f"{b['event']['ci_hi']:.3f})")
             if task.bound == "compute":
-                clk = (b.get("clock") or {}).get("sm_max") or config.FALLBACK_SM_CLOCK_MHZ
+                clk = (b.get("clock") or {}).get("sm_max") or gpu.active().max_sm_clock_mhz
                 flops, _ = task.cost(tuple(b["shape"]))
                 tf = flops / (b['event']['median'] * 1e-3)
-                s_ += (f" = {tf / 1e12:.3f} TFLOPS, {100 * tf / (config.CORES * 2 * config.FALLBACK_SM_CLOCK_MHZ * 1e6):.1f}% "
-                       f"of nominal peak ({100 * tf / (config.CORES * 2 * clk * 1e6):.1f}% at the {clk:.0f} MHz max "
+                s_ += (f" = {tf / 1e12:.3f} TFLOPS, {100 * tf / gpu.active().peak_flops():.1f}% "
+                       f"of nominal peak ({100 * tf / gpu.active().peak_flops(clk):.1f}% at the {clk:.0f} MHz max "
                        f"logged clock); kernels {', '.join(b.get('kernels', [])[:3])}")
             if b.get("flags"):
                 s_ += f" [{', '.join(b['flags'])}]"

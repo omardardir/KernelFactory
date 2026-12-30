@@ -37,7 +37,6 @@ class CrossEntropy(Task):
     atol = 1e-4
     rtol = 1e-4
     deterministic = True
-    max_plausible_speedup = 4.3
     bound = "memory"
     traffic = "read"                   # reads N*V floats, writes N: the read-only bandwidth is the speed limit
     launcher_constants = {"IGNORE_INDEX": IGNORE_INDEX}
@@ -65,6 +64,7 @@ class CrossEntropy(Task):
         _c(16, (2, 65536), "aligned", "normal+100", "argmin", "long rows"),
     ]
     bench_shapes = [(1024, 32768)]
+    shape_labels = ("N", "V")
     memo_case = Case("memo_256x8192", (256, 8192), "aligned", "normal", seed=9201, variant="mix")
     profile_case = Case("prof_16x1000", (16, 1000), "aligned", "normal", seed=9202, variant="mix")
 

@@ -44,7 +44,7 @@ For every row `r`: `out[r, :] = exp(x[r, :] - max(x[r, :])) / sum(exp(x[r, :] - 
 - FP32 task: `__half`, `half2`, `__nv_bfloat16` and friends are rejected.
 - Kernels must be stateless: no mutable `__device__`/`__managed__` globals and no `static` local variables
   (read-only `const` tables are fine). Nothing may carry over from one call to the next.
-- Compiled by NVRTC for `sm_75`. Allowed options: `--use_fast_math`, `-maxrregcount=N`,
+- Compiled by NVRTC for `{{arch}}`. Allowed options: `--use_fast_math`, `-maxrregcount=N`,
   `--extra-device-vectorization`, `-D...`, `-std=c++17`.
 
 ### Launcher rules (checked with an allowlist)
@@ -65,13 +65,13 @@ def launch(k, x, out, ws):                # exactly this signature; ws is the la
 - Allowed: arithmetic, `if`, `for ... in range(...)`, local assignment, tuples/lists,
   `k.<kernel>(grid=, block=, args=, smem=)`, tensor metadata (`shape`, `stride()`, `numel()`,
   `storage_offset()`, `data_ptr()`, `dim()`, `is_contiguous()`, `size()`), helpers `cdiv`, `next_pow2`,
-  `i64`, `f32`, `f64`, `NUM_SMS` (=14), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
+  `i64`, `f32`, `f64`, `NUM_SMS` (={{num_sms}}), `WARP` (=32), `min`, `max`, `int`, `abs`, `len`, `range`.
 - Tensors may only be used for metadata or passed inside a kernel's `args=[...]` list.
 - Forbidden: imports, `torch`, globals, lambdas, classes, `while`, `try`, `with`, default arguments,
   attribute/subscript assignment, anything starting with `_`, returning a value.
 - Kernel argument marshalling: tensor -> device pointer, `int` -> int32, `i64(v)` -> int64,
   `f32(v)` or a float -> float, `f64(v)` -> double.
-- Launch limits: block <= 1024 threads; dynamic + static shared memory <= 64 KB (above 48 KB is opted in for you).
+- Launch limits: block <= 1024 threads; dynamic + static shared memory <= {{smem_kb}} KB (above 48 KB is opted in for you).
 - You may launch several kernels per call; all of them are timed.
 
 ## Shapes
@@ -80,14 +80,14 @@ def launch(k, x, out, ws):                # exactly this signature; ws is the la
 - Hidden cases: `C` = 1000, 50257, 65536, 100000, 1 and odd sizes; `R = 1`; the short-row shape 8192 x 4096;
   masked (`-inf`) entries, including a row with a single finite entry; +100 shifts, x20 spread, Laplace and
   log-normal inputs; misaligned pointers and padded row strides.
-- **Timed (bench) shape: `R=1024, C=32768`**, contiguous and aligned.
+- **Timed (bench) shape: {{bench}}**, contiguous and aligned.
 
-## Hardware (GeForce MX450, measured)
+## Hardware ({{gpu}})
 
-- sm_75 (Turing), 14 SMs, 896 FP32 cores, 2 GB GDDR5, ~1 MB L2, 64 KB shared memory per SM, 64K registers per SM.
-- Measured device-to-device copy bandwidth: **~47.9 GB/s** (re-measured by the judge; see `get_task`).
-- Speed of light: `8 * R * C` bytes / copy bandwidth ≈ **5.6 ms** at the bench shape (read `x` once, write `out` once).
-- Eager PyTorch baseline: `torch.softmax(x, dim=-1)`, ~11 ms.
+- {{summary}}
+- {{bandwidth}} (re-measured by the judge; see `get_task`).
+- Speed of light: `8 * R * C` bytes / copy bandwidth ≈ **{{t_min_bytes}} ms** at the bench shape (read `x` once, write `out` once).
+- Eager PyTorch baseline: `torch.softmax(x, dim=-1)`{{note:baseline}}.
 
 ## Verdicts
 

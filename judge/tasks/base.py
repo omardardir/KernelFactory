@@ -1,12 +1,15 @@
 """Pluggable task interface (§6). Adding a kernel = adding judge/tasks/<name>/task.py + public/README.md."""
 from __future__ import annotations
 
+import copy
 import importlib
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import torch
 
+from judge import gpu
 from judge.guards import Layout
 
 
@@ -38,11 +41,11 @@ class Task:
     output_names: tuple[str, ...] = ()
     public_cases: list[Case] = []
     hidden_cases: list[Case] = []
-    bench_shapes: list[tuple] = []
+    bench_shapes: list[tuple] = []     # a GPU profile can replace these (load_task)
     atol: float = 1e-4
     rtol: float = 1e-4
     deterministic: bool = True
-    max_plausible_speedup: float = 2.0
+    max_plausible_speedup: float | None = None     # REVIEW cap, set by the GPU profile
     bound: str = "memory"              # "memory" | "compute"
     traffic: str = "rw"                # memory-bound speed limit: "rw" = best read+write probe, "read" = read-only probe
     launcher_constants: dict = {}
@@ -114,8 +117,38 @@ class Task:
     def public_dir(self) -> Path:
         return Path(importlib.import_module(type(self).__module__).__file__).parent / "public"
 
+    shape_labels: tuple[str, ...] = ()     # names of the shape's dims in the README, e.g. ("N", "V")
+
+    def format_shape(self, shape) -> str:
+        if not self.shape_labels:
+            return str(tuple(shape))
+        if len(set(shape)) == 1:
+            return "=".join(self.shape_labels) + f"={shape[0]}"
+        return ", ".join(f"{n}={s}" for n, s in zip(self.shape_labels, shape))
+
     def readme(self) -> str:
-        return (self.public_dir() / "README.md").read_text(encoding="utf-8")
+        """The public README with its {{...}} fields filled in for the GPU in use and the first bench shape."""
+        g, shape = gpu.active(), self.bench_shapes[0]
+        notes = g.task(self.name).notes
+        flops, nbytes = self.cost(shape)
+        first, *rest = [f"`{self.format_shape(s)}`" for s in self.bench_shapes]
+        values = {
+            "gpu": f"{g.name.removeprefix('NVIDIA ')}, {'measured' if g.calibrated else 'detected'}",
+            "summary": notes.get("summary") or g.describe(),
+            "arch": g.arch, "num_sms": g.num_sms, "cores": g.cores, "smem_kb": g.smem_optin_limit // 1024,
+            "max_clock": f"{g.max_sm_clock_mhz:g}", "peak_tflops": f"{g.peak_flops() / 1e12:.2f}",
+            "bandwidth": (f"Measured device-to-device copy bandwidth: **~{g.copy_bw_gbs:g} GB/s**" if g.calibrated else
+                          f"Memory bandwidth on paper: {g.copy_bw_gbs:.0f} GB/s"),
+            "gflop": f"{flops / 1e9:.1f}", "t_min_flops": f"{flops / g.peak_flops() * 1e3:.1f}",
+            "t_min_bytes": f"{nbytes / (g.copy_bw_gbs * 1e9) * 1e3:.1f}",
+            "bench": first + (" (first, the headline) and " + ", ".join(rest) if rest else ""),
+        }
+
+        def fill(m):
+            kind, _, key = m[1].partition(":")
+            return notes.get(key, "") if kind == "note" else str(values[kind])
+
+        return re.sub(r"\{\{([\w:]+)\}\}", fill, (self.public_dir() / "README.md").read_text(encoding="utf-8"))
 
 
 def sample(dist: str, shape, gen: torch.Generator) -> torch.Tensor:
@@ -158,6 +191,12 @@ def available_tasks() -> list[str]:
 
 
 def load_task(name: str) -> Task:
+    """The task as judged on the GPU in use: a copy with that GPU profile's bench shapes and REVIEW cap."""
     if name not in _REGISTRY:
         raise KeyError(f"unknown task {name!r}; available: {', '.join(available_tasks())}")
-    return importlib.import_module(_REGISTRY[name]).TASK
+    task = copy.copy(importlib.import_module(_REGISTRY[name]).TASK)
+    s = gpu.active().task(name)
+    if s.bench_shapes:
+        task.bench_shapes = list(s.bench_shapes)
+    task.max_plausible_speedup = s.max_plausible_speedup
+    return task

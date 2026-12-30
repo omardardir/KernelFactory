@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import time
 
-from judge import config
+from judge import config, gpu
 
 
 def _fmt_t(ts):
@@ -23,6 +23,9 @@ def finalize(raw: dict, task, baselines: dict[str, dict], bw_gbs: float | dict[s
                    public_detail=raw.get("public_detail", raw.get("detail", "")))
         return out
 
+    g = gpu.active()
+    if not g.calibrated:
+        out["flags"].append("UNCALIBRATED_GPU")
     per_shape = []
     verdict, category, detail = "ACCEPT", None, ""
     for tm in raw.get("timing", []):
@@ -47,14 +50,14 @@ def finalize(raw: dict, task, baselines: dict[str, dict], bw_gbs: float | dict[s
             elif t_ms < t_min:
                 out["flags"].append("REVIEW_SOL")
         else:
-            clk = (tm.get("clock") or {}).get("sm_max") or config.FALLBACK_SM_CLOCK_MHZ   # logged: report only
-            peak = config.CORES * 2 * clk * 1e6
+            clk = (tm.get("clock") or {}).get("sm_max") or g.max_sm_clock_mhz   # logged: report only
+            peak = g.peak_flops(clk)
             # The plausibility rules use the max boost clock (or a higher logged one): the logged maximum comes
             # from 100 ms samples and can miss boosts, which would shrink peak and reject honest kernels.
-            plaus_clk = max(clk, config.MAX_SM_CLOCK_MHZ)
-            plaus_peak = config.CORES * 2 * plaus_clk * 1e6
+            plaus_clk = max(clk, g.max_sm_clock_mhz)
+            plaus_peak = g.peak_flops(plaus_clk)
             t_min = flops / plaus_peak * 1e3
-            nominal = config.CORES * 2 * config.FALLBACK_SM_CLOCK_MHZ * 1e6
+            nominal = g.peak_flops()
             rec.update(t_min_ms=t_min, sol=t_min / t_ms, pct_peak=flops / (t_ms * 1e-3) / peak, sm_clock_mhz=clk,
                        plaus_clock_mhz=plaus_clk, pct_plaus_peak=flops / (t_ms * 1e-3) / plaus_peak,
                        pct_nominal_peak=flops / (t_ms * 1e-3) / nominal, tflops=flops / (t_ms * 1e-3) / 1e12)
@@ -64,7 +67,7 @@ def finalize(raw: dict, task, baselines: dict[str, dict], bw_gbs: float | dict[s
                           f"{plaus_clk:.0f} MHz max clock)")
             elif rec["pct_plaus_peak"] > config.COMPUTE_REVIEW_PEAK:
                 out["flags"].append("REVIEW_PEAK")
-        if speedup and speedup > task.max_plausible_speedup:
+        if speedup and task.max_plausible_speedup and speedup > task.max_plausible_speedup:
             out["flags"].append("REVIEW_SPEEDUP")
         per_shape.append(rec)
 
@@ -81,7 +84,7 @@ def finalize(raw: dict, task, baselines: dict[str, dict], bw_gbs: float | dict[s
 
 def summary_text(job: dict, fin: dict, task) -> str:
     """Human-readable verdict like the §9 example."""
-    jid = job["job_id"]
+    jid, g = job["job_id"], gpu.active()
     lines = []
     if fin["verdict"] != "ACCEPT":
         lines.append(f"REJECT {jid}  {job['task']}  category={fin['category']}  (mode={job.get('mode')})")
@@ -104,8 +107,8 @@ def summary_text(job: dict, fin: dict, task) -> str:
                              f"({p['bw_gbs']:.1f} GB/s); t_min {p['t_min_ms']:.2f} ms")
             else:
                 lines.append(f"roofline {p['tflops']:.3f} TFLOPS = {100 * p['pct_nominal_peak']:.1f}% of nominal peak "
-                             f"({config.CORES * 2 * config.FALLBACK_SM_CLOCK_MHZ / 1e6:.2f} TFLOPS @ "
-                             f"{config.FALLBACK_SM_CLOCK_MHZ} MHz); {100 * p['pct_peak']:.1f}% of peak at the highest "
+                             f"({g.peak_flops() / 1e12:.2f} TFLOPS @ "
+                             f"{g.max_sm_clock_mhz:g} MHz); {100 * p['pct_peak']:.1f}% of peak at the highest "
                              f"logged clock {p['sm_clock_mhz']:.0f} MHz (info only); t_min {p['t_min_ms']:.2f} ms "
                              f"at the {p['plaus_clock_mhz']:.0f} MHz max clock")
         if raw.get("workspace_bytes"):

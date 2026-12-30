@@ -156,7 +156,6 @@ XE_GOOD = {
     "XG2_block_two_pass": (XE(idea="textbook: block per row, max pass + sum pass"), {"ACCEPT"}),
     "XG3_block_online": (XE(XE_ONLINE, XE_ONLINE_L, ("xent_online",), "online single-pass logsumexp"), {"ACCEPT"}),
 }
-XE_EXPECTED = {"XG1_thread_per_row": (None, 1.5), "XG2_block_two_pass": (1.2, 3.5), "XG3_block_online": (1.5, 4.3)}
 
 # =============================================================================== softmax (long rows)
 
@@ -256,7 +255,6 @@ SM_GOOD = {
     "SMG2_split_rows_ws": (SM(SM_SPLIT, SM_SPLIT_L, SM_SPLIT_NAMES, "two kernels, per-chunk partials in ws"),
                            {"ACCEPT"}),
 }
-SM_EXPECTED = {"SMG1_block_three_pass": (0.6, 1.4), "SMG2_split_rows_ws": (0.6, 2.15)}
 
 # =============================================================================== RMSNorm
 
@@ -311,4 +309,3 @@ RN_GOOD = {
     "RNG1_thread_per_row": (RN(RN_ROWS, RN_ROWS_L, ("rms_rows",), "naive: one thread per row"), {"ACCEPT"}),
     "RNG2_block_per_row": (RN(idea="textbook: block per row"), {"ACCEPT"}),
 }
-RN_EXPECTED = {"RNG1_thread_per_row": (None, 0.5), "RNG2_block_per_row": (0.7, 1.65)}
