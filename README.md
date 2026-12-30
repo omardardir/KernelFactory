@@ -55,3 +55,7 @@ Then start Claude Code inside `workspaces/`. It connects to the daemon through `
 - `workspaces/`: where agents work (run folders are not committed)
 - `data/`: SQLite database and per-job artifacts (not committed)
 - `JUDGE_PLAN.md`: the full design and calibration notes
+
+## License
+
+[MIT](LICENSE)
