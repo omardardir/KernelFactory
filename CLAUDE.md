@@ -69,6 +69,7 @@ code, the code is right.
 
 ## Style and Git
 
+- GitHub runs only the CPU tests (`.github/workflows/tests.yml`). GPU tests are run by hand.
 - Python 3.13, type hints, lines up to about 120 characters. Prefer a small function to a new abstraction. Comments say
   why, not what.
 - Before a commit, run the CPU tests. Also run the GPU tests your change can affect, and all of them after a change to

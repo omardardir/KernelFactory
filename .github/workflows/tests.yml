@@ -1,0 +1,35 @@
+# The tests that need no GPU. GitHub's machines have none, so GPU tests are run by hand (CONTRIBUTING.md).
+name: CPU tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest            # the judge runs on Windows only
+    timeout-minutes: 30
+    steps:
+      # Actions are pinned to a commit, so a moved tag can't change what runs here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1        # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951      # v10.4.2
+        with:
+          cache-dependency-glob: pyproject.toml
+      - name: Install (same steps as in README.md)
+        run: |
+          uv venv --python 3.13
+          uv pip install "torch==2.13.0+cu130" "numpy==2.5.3" "mcp==2.0.0" "pytest==9.1.1" --index-url https://download.pytorch.org/whl/cu130 --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match
+          uv pip install --no-deps -e .
+      - name: Test
+        run: .venv\Scripts\python.exe -m pytest tests -m "not gpu"

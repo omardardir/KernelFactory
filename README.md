@@ -1,5 +1,7 @@
 # Kernel Factory
 
+[![CPU tests](https://github.com/omardardir/KernelFactory/actions/workflows/tests.yml/badge.svg)](https://github.com/omardardir/KernelFactory/actions/workflows/tests.yml)
+
 **A judge for CUDA kernels.** Give it a kernel written by you or by an AI agent. It compiles it, checks it against
 hidden test cases, times it against a PyTorch or cuBLAS baseline, and accepts or rejects it:
 
@@ -163,6 +165,7 @@ The quickest start is to copy [the example](examples/residual_gelu/), whose READ
 
 ## Learn more
 
+- [CONTRIBUTING.md](CONTRIBUTING.md): report a problem or send a change
 - [PORTING_TO_YOUR_GPU.md](PORTING_TO_YOUR_GPU.md): calibrate the judge for your card
 - [CLAUDE.md](CLAUDE.md): how the code is organized and tested, for people and AI agents who change it
 - [JUDGE_PLAN.md](JUDGE_PLAN.md): the original design and the measurements behind it
