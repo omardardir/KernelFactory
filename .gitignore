@@ -6,6 +6,7 @@ __pycache__/
 
 # Judge runtime data (SQLite DB, per-job artifacts, calibration) and generated caches
 data/
+attention_data/
 judge/cache/
 
 # Agent workspaces: keep only the shared config, never run folders
@@ -15,3 +16,6 @@ workspaces/.claude/*
 !workspaces/.claude/settings.json
 !workspaces/CLAUDE.md
 !workspaces/.mcp.json
+
+# Course material (reports, proposal, presentation diagrams): local only
+/course/
