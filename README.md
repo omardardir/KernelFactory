@@ -31,7 +31,7 @@ flowchart LR
 | `rmsnorm` | `F.rms_norm` |
 | `attention` (causal multi-head attention forward, compute-bound) | `F.scaled_dot_product_attention` |
 
-Each task lives in `judge/tasks/<name>/`. Its hidden cases are in `task.py`, and the public spec the agents
+Each task lives in `kernel_judge/tasks/<name>/`. Its hidden cases are in `task.py`, and the public spec the agents
 see is in `public/README.md`.
 
 ## Quick start
@@ -41,9 +41,10 @@ No CUDA toolkit is needed: kernels are compiled with the NVRTC library that ship
 ```powershell
 uv venv --python 3.13
 uv pip install "torch==2.13.0+cu130" "numpy==2.5.3" "mcp==2.0.0" "pytest==9.1.1" --index-url https://download.pytorch.org/whl/cu130 --extra-index-url https://pypi.org/simple --index-strategy unsafe-best-match
+uv pip install --no-deps -e .
 
-.venv\Scripts\python.exe -m pytest judge/tests -m "not gpu"          # judge self-tests, CPU only
-.venv\Scripts\python.exe -m judge.server --host 127.0.0.1 --port 8765  # start the judge daemon
+.venv\Scripts\python.exe -m pytest tests -m "not gpu"          # judge self-tests, CPU only
+.venv\Scripts\kernel-judge.exe serve --host 127.0.0.1 --port 8765  # start the judge daemon
 ```
 
 Then start Claude Code inside `workspaces/`. It connects to the daemon through `.mcp.json`, and
@@ -51,8 +52,9 @@ Then start Claude Code inside `workspaces/`. It connects to the daemon through `
 
 ## Layout
 
-- `judge/`: daemon, runner, static rules, guards, tasks and self-tests
-- `judge/gpu.py`, `judge/gpus/`: GPU detection and per-card profiles
+- `kernel_judge/`: daemon, runner, static rules, guards, tasks and control kernels
+- `tests/`: the judge's own tests
+- `kernel_judge/gpu.py`, `kernel_judge/gpus/`: GPU detection and per-card profiles
 - `workspaces/`: where agents work (run folders are not committed)
 - `data/`: SQLite database and per-job artifacts (not committed)
 - `JUDGE_PLAN.md`: the full design and calibration notes

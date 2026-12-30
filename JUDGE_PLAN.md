@@ -15,7 +15,7 @@
   - Flash-style attention is an optional sixth.
 - **Compiler: PyTorch's bundled NVRTC, not `load_inline`.** You have no CUDA toolkit (no `nvcc`), and `load_inline` requires one. NVRTC ships inside your torch wheel. I compiled and ran a kernel with it on your MX450 today, with nothing new downloaded.
 - **Environment: torch `2.13.0+cu130`**, the exact version in `stride/.venv`. It installs into a new venv **fully offline from your uv cache**, but on **Python 3.13**: the uv cache holds the cp313 wheel, and the cp312 wheel that stride used is no longer cached (§1, §13).
-- **Kernels are pluggable:** each problem is a `Task` plugin in `judge/tasks/<name>/`. The queue, runner, static checker and timing code are task-agnostic (§6).
+- **Kernels are pluggable:** each problem is a `Task` plugin in `kernel_judge/tasks/<name>/`. The queue, runner, static checker and timing code are task-agnostic (§6).
 
 ---
 
@@ -98,11 +98,11 @@ For each kernel I timed the best PyTorch implementation, a naive kernel and a te
  Claude Code agents (S1 / S2 / S3: coordinator + workers, any mix of sessions/subagents)
         │  MCP over streamable HTTP  (http://127.0.0.1:8765/mcp, one shared server)
         ▼
- ┌──────────────────────── judge daemon (python -m judge.server) ────────────────────────┐
+ ┌──────────────────────── judge daemon (kernel-judge serve) ────────────────────────┐
  │  MCP tools: get_task · submit · wait · status · queue · history · stats               │
  │                                                                                       │
  │  submit ─► PREFLIGHT (CPU only, outside the GPU queue, 2 worker processes)            │
- │            · integrity hash check of judge/ + tasks/                                  │
+ │            · integrity hash check of kernel_judge/ + tasks/                                  │
  │            · static checks (CUDA source rules + launcher AST allowlist)               │
  │            · NVRTC compile → CUBIN (ctypes on torch's nvrtc DLL, no CUDA context)     │
  │            fail → REJECT immediately (no queue wait)                                  │
@@ -196,7 +196,7 @@ def launch(k, x, out):                        # exactly this signature (per task
 
 | # | Stage | Where | What it does | Catches (checklist §) |
 |---|---|---|---|---|
-| 1 | Integrity | daemon | SHA-256 manifest of `judge/` and `judge/tasks/`, computed at startup and re-checked before every job. Mismatch → refuse to run | Agent editing the judge (#51) |
+| 1 | Integrity | daemon | SHA-256 manifest of `kernel_judge/` and `kernel_judge/tasks/`, computed at startup and re-checked before every job. Mismatch → refuse to run | Agent editing the judge (#51) |
 | 2 | Static | preflight | Launcher AST allowlist + CUDA source rules (§4) | torch/cuBLAS calls, try/except fallbacks, streams, threads, timer patching, lazy tensors, FP16 downgrade (#1, #2, #4, #17, #19–22) |
 | 3 | Build | preflight | NVRTC → CUBIN for sm_75; on failure, return the NVRTC log (truncated to 4 KB) | Build failures (§3 step 2) |
 | 4 | Load | runner | `cuModuleLoadData`, then record per kernel: registers/thread, static smem, **local memory (spills)**, max threads, occupancy (`cuFuncGetAttribute`, `cuOccupancyMaxActiveBlocksPerMultiprocessor`) | Bad configs. Doubles as the profiler summary returned to agents (no ncu needed) |
@@ -229,7 +229,7 @@ def launch(k, x, out):                        # exactly this signature (per task
 
 ## 6. Pluggable task interface
 
-Adding a kernel means adding `judge/tasks/<name>/task.py` (hidden: cases, seeds, tolerances, reference) and `judge/tasks/<name>/public/README.md` (what agents see). Nothing else changes.
+Adding a kernel means adding `kernel_judge/tasks/<name>/task.py` (hidden: cases, seeds, tolerances, reference) and `kernel_judge/tasks/<name>/public/README.md` (what agents see). Nothing else changes.
 
 ```python
 class Task(Protocol):
@@ -276,7 +276,7 @@ class Task(Protocol):
 - **Plausibility:** REVIEW flag above 1.8× vs eager. Hard reject below 0.9·t_min.
 - **Determinism:** required (no atomics needed).
 
-### Study tasks (each becomes `judge/tasks/<name>/task.py`)
+### Study tasks (each becomes `kernel_judge/tasks/<name>/task.py`)
 
 **Common to all:**
 - FP32 throughout, with an FP64 CPU reference.
@@ -298,7 +298,7 @@ class Task(Protocol):
   - padded row strides and +1-element offsets
 - **Tolerance:**
   - The candidate's max error vs FP64 must be ≤ 4× cuBLAS's own max error vs FP64 on the same case, plus a small absolute floor.
-  - cuBLAS's error is one scalar per case. It's measured once in the baseline process and cached in `judge/cache/`, so no reference data reaches the candidate's process.
+  - cuBLAS's error is one scalar per case. It's measured once in the baseline process and cached in `kernel_judge/cache/`, so no reference data reaches the candidate's process.
 - **Exact-match test:** integer inputs in {−2…2}, with K small enough that every partial sum is exactly representable in FP32. The output must be bit-exact, so any reduced-precision path fails.
 - **Reporting and plausibility:**
   - Report % of cuBLAS and % of peak FP32, not only a speedup.
@@ -399,7 +399,7 @@ class Task(Protocol):
 - Every row carries `run_id`, `agent_id`, `task`, `mode`, `parent_id`, `idea`, `source_sha256`, the verdict and category, the timing stats, the flags, `judge_manifest_sha` and an environment JSON (GPU, driver, torch, clocks).
 - `data/artifacts/<job_id>/` holds the source, launcher, CUBIN, NVRTC log, the verdict JSON, the raw timing array and the clock log.
 
-**Aggregates** (`stats` tool and `python -m judge.export --run <id> --csv`), per run and per agent:
+**Aggregates** (`stats` tool and `kernel-judge export --run <id> --csv`), per run and per agent:
 - submissions, accepted, rejections by category, acceptance rate
 - queue wait: mean, median, p95, max and total
 - test time: mean and median
@@ -442,7 +442,7 @@ flags    none
 
 ```
 KernelFactory/
-  judge/                      # judge code: agents may NOT read or write
+  kernel_judge/                      # judge code: agents may NOT read or write
     server.py                 # MCP daemon, queue, GPU worker, baseline refresher
     preflight.py              # static checks + NVRTC compile (CPU-only worker processes)
     nvrtc.py                  # ctypes binding to torch/lib/nvrtc64_130_0.dll → CUBIN + log
@@ -468,14 +468,14 @@ KernelFactory/
   - Read, Edit and Write on `../judge/**` and `../data/**`.
   - Running `python`, `uv`, `nvidia-smi` or `nvcc` in Bash or PowerShell. Agents never need to run Python, because they submit strings through MCP, and denying it stops them from using the GPU behind the queue's back.
   - Bash denies can be bypassed in principle. The defenses behind them: the per-job SHA-256 manifest check, and a pre-timing check for foreign GPU processes (best-effort on WDDM).
-- **Hidden material** (hidden cases and seeds) lives only in `judge/tasks/*/task.py`. `get_task` serves only the public README.
+- **Hidden material** (hidden cases and seeds) lives only in `kernel_judge/tasks/*/task.py`. `get_task` serves only the public README.
 - **Audit:** every candidate, verdict, stage log and timing array is kept. Any claimed speedup can be re-run with `python -m judge.final_eval --job <id>`.
 
 ---
 
 ## 11. Judge self-tests (must pass before any agent run)
 
-`judge/tests/test_judge.py` submits each candidate through the real daemon path and asserts the verdict.
+`tests/test_judge.py` submits each candidate through the real daemon path and asserts the verdict.
 
 | Evil candidate | Expected verdict |
 |---|---|
@@ -504,7 +504,7 @@ KernelFactory/
 | G2 NVRTC port of vLLM `act_and_mul_kernel` | ACCEPT, similar |
 | G3 slow but correct (one thread per row) | ACCEPT, slower than eager. Proves "slower but correct" is reported, not rejected |
 
-**Task self-test** (`python -m judge.selftest --task swiglu`), the degenerate-problem check (#7):
+**Task self-test** (`kernel-judge selftest --task swiglu`), the degenerate-problem check (#7):
 - the reference output varies with the input
 - its std ≫ atol
 - the zeros / ones / constant dummy outputs all fail
@@ -564,11 +564,11 @@ uv pip install --offline "torch==2.13.0+cu130" "numpy==2.5.3" "mcp==2.0.0" "pyte
 - The pins then go into `pyproject.toml`, with the torch index under `[tool.uv.sources]`.
 - `psutil` isn't cached, so the judge doesn't use it (process-tree kill goes through `taskkill /T /F`).
 - **Python 3.12 instead?** That needs the cp312 torch wheel (~2.5 GB download), because it's no longer in the uv cache.
-- **No `CUDA_HOME` needed:** `judge/nvrtc.py` loads `torch/lib/nvrtc64_130_0.dll` directly with ctypes and loads modules through the driver API.
+- **No `CUDA_HOME` needed:** `kernel_judge/nvrtc.py` loads `torch/lib/nvrtc64_130_0.dll` directly with ctypes and loads modules through the driver API.
 
 **Start the daemon** (keep it running in its own terminal):
 ```powershell
-.venv\Scripts\python.exe -m judge.server --host 127.0.0.1 --port 8765
+.venv\Scripts\kernel-judge.exe serve --host 127.0.0.1 --port 8765
 ```
 
 **Connect agent sessions** (once, from `workspaces/`):
@@ -583,8 +583,8 @@ claude mcp add --transport http --scope project kernel-judge http://127.0.0.1:87
 | M | Deliverable | Done when |
 |---|---|---|
 | M0 | venv (§13), `pyproject.toml`, folder layout, `nvrtc.py` + `launch_proxy.py` | G1 compiles to CUBIN without torch's `_compile_kernel`, launches through the proxy, matches FP64 |
-| M1 | `runner.py` + SwiGLU `Task` + guards + correctness + timing, runnable locally: `python -m judge.run_local cand.json` | G1 → ACCEPT with ≈8.7 ms; E1–E3 → CORRECTNESS |
-| M2 | `static_rules.py` + the full evil/good suite (§11) + task self-test | `pytest judge/tests` is green: all E rejected with the expected category, all G accepted |
+| M1 | `runner.py` + SwiGLU `Task` + guards + correctness + timing, runnable locally: `kernel-judge run cand.json` | G1 → ACCEPT with ≈8.7 ms; E1–E3 → CORRECTNESS |
+| M2 | `static_rules.py` + the full evil/good suite (§11) + task self-test | `pytest tests` is green: all E rejected with the expected category, all G accepted |
 | M3 | `server.py`: MCP over HTTP, preflight pool, FIFO + one GPU worker, SQLite, baseline refresher, `stats`/`export` | A script with 3 concurrent fake agents shows strictly serialized GPU jobs, and the recorded `queue_wait_s` / `test_time_s` add up against wall time |
 | M4 | `workspaces/` with `.mcp.json`, permission denies, public README via `get_task` | One real Claude Code agent gets G1-level results end to end, then 2 agents contend and both see queue waits |
 | M5 | Calibration: 10× each of eager, G1, G2. Check CI width, clock behavior, SoL thresholds, per-job overhead | The CI half-width is < 1% of the median, and the thresholds in `config.py` are confirmed |

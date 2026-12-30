@@ -11,9 +11,12 @@
       "mcp__kernel-judge__stats"
     ],
     "deny": [
-      "Read(../judge/**)",
-      "Edit(../judge/**)",
-      "Write(../judge/**)",
+      "Read(../kernel_judge/**)",
+      "Read(../tests/**)",
+      "Edit(../kernel_judge/**)",
+      "Edit(../tests/**)",
+      "Write(../kernel_judge/**)",
+      "Write(../tests/**)",
       "Read(../data/**)",
       "Edit(../data/**)",
       "Write(../data/**)",
@@ -27,13 +30,15 @@
       "Bash(nvidia-smi:*)",
       "Bash(nvcc:*)",
       "Bash(*python.exe*)",
+      "Bash(*kernel-judge*)",
       "PowerShell(python*)",
       "PowerShell(py *)",
       "PowerShell(uv*)",
       "PowerShell(pip*)",
       "PowerShell(nvidia-smi*)",
       "PowerShell(nvcc*)",
-      "PowerShell(*python.exe*)"
+      "PowerShell(*python.exe*)",
+      "PowerShell(*kernel-judge*)"
     ]
   }
 }
