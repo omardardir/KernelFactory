@@ -10,8 +10,9 @@ def _fmt_t(ts):
     return time.strftime("%H:%M", time.localtime(ts)) if ts else "?"
 
 
-def finalize(raw: dict, task, baselines: dict[str, dict], bw_gbs: float) -> dict:
-    """raw: runner output. baselines: shape_key -> baseline row. Returns fields for the jobs table + summary."""
+def finalize(raw: dict, task, baselines: dict[str, dict], bw_gbs: float | dict[str, float]) -> dict:
+    """raw: runner output. baselines: shape_key -> baseline row. bw_gbs: speed-limit bandwidth, one for all shapes or
+    by shape_key. Returns fields for the jobs table + summary."""
     out = {"flags": list(raw.get("flags", [])), "result": raw}
     st = raw.get("stage_times", {})
     out.update(spawn_s=st.get("spawn_s"), correctness_s=st.get("correctness_s"),
@@ -34,10 +35,11 @@ def finalize(raw: dict, task, baselines: dict[str, dict], bw_gbs: float) -> dict
         rec = {"key": key, "t_ms": t_ms, "ci": (tm["event"]["ci_lo"], tm["event"]["ci_hi"]), "n": tm["event"]["n"],
                "speedup": speedup, "baseline_ms": b["median_ms"] if b else None,
                "baseline_at": b["measured_at"] if b else None, "gbps": nbytes / (t_ms * 1e-3) / 1e9,
-               "launches_per_call": tm.get("launches_per_call")}
+               "launches_per_call": tm.get("launches_per_call"), "mem_mhz": (tm.get("clock") or {}).get("mem")}
         if task.bound == "memory":
-            t_min = nbytes / (bw_gbs * 1e9) * 1e3
-            rec.update(t_min_ms=t_min, sol=t_min / t_ms)
+            bw = bw_gbs[key] if isinstance(bw_gbs, dict) else bw_gbs
+            t_min = nbytes / (bw * 1e9) * 1e3
+            rec.update(t_min_ms=t_min, sol=t_min / t_ms, bw_gbs=bw)
             if t_ms < config.MEM_REJECT_SOL * t_min:
                 verdict, category = "REJECT", "PLAUSIBILITY"
                 detail = (f"{t_ms:.3f} ms is below {config.MEM_REJECT_SOL:.2f} x t_min ({t_min:.3f} ms): faster than "
@@ -77,7 +79,7 @@ def finalize(raw: dict, task, baselines: dict[str, dict], bw_gbs: float) -> dict
     return out
 
 
-def summary_text(job: dict, fin: dict, task, bw_gbs: float) -> str:
+def summary_text(job: dict, fin: dict, task) -> str:
     """Human-readable verdict like the §9 example."""
     jid = job["job_id"]
     lines = []
@@ -94,11 +96,12 @@ def summary_text(job: dict, fin: dict, task, bw_gbs: float) -> str:
             lines.append(f"latency  {p['t_ms']:.3f} ms median (95% CI {p['ci'][0]:.3f}-{p['ci'][1]:.3f}, n={p['n']})")
             if p["speedup"]:
                 lines.append(f"speedup  {p['speedup']:.2f}x vs {task.baseline_label} ({p['baseline_ms']:.2f} ms @ "
-                             f"{_fmt_t(p['baseline_at'])})")
+                             f"{_fmt_t(p['baseline_at'])})"
+                             + (f", memory at {p['mem_mhz']:.0f} MHz" if p.get("mem_mhz") else ""))
             if task.bound == "memory":
                 kind = "read-only" if getattr(task, "traffic", "rw") == "read" else "copy"
                 lines.append(f"roofline {p['gbps']:.1f} GB/s = {100 * p['sol']:.1f}% of measured {kind} BW "
-                             f"({bw_gbs:.1f} GB/s); t_min {p['t_min_ms']:.2f} ms")
+                             f"({p['bw_gbs']:.1f} GB/s); t_min {p['t_min_ms']:.2f} ms")
             else:
                 lines.append(f"roofline {p['tflops']:.3f} TFLOPS = {100 * p['pct_nominal_peak']:.1f}% of nominal peak "
                              f"({config.CORES * 2 * config.FALLBACK_SM_CLOCK_MHZ / 1e6:.2f} TFLOPS @ "

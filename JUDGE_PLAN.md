@@ -358,13 +358,17 @@ class Task(Protocol):
   7. Record the end `perf_counter`.
 
   The same harness times baseline and candidate: the whole Python-level call, with launch overhead included on both sides.
-- **Trial counts:** warmup ≥ 10, then **100 trials** in both modes (`quick` stays flagged as rough: public cases only, and no retiming when the clock is unstable).
+- **Trial counts:** warmup ≥ 10, then **100 trials** in both modes (`quick` stays flagged as rough: public cases only, and no retiming when the SM clock is unstable).
 - **Slow candidates:** if the first warmup call takes more than 10× the baseline, the judge times only 10 trials and returns the verdict with a `SLOW` flag. That way one naive SGEMM candidate (~90 ms per call) can't hold the queue for minutes.
 - **Output re-checks:** about 10% of trials, chosen at random, are verified against the CPU reference afterwards.
 - **Reported statistics:** median, 95% CI (distribution-free order statistics), IQR and n. Speedup = baseline median / candidate median. %SoL = t_min / t_cand. Achieved GB/s = bytes / t_cand. The raw arrays go to the artifacts folder.
 - **Cross-check:** if wall-clock time is below event time, or above 1.5× event time, flag the run (`TIMER_MISMATCH`).
 - **Clock logging:** `nvidia-smi --query-gpu=clocks.sm,clocks.mem,temperature.gpu,clocks_event_reasons.active,utilization.gpu --format=csv,noheader -lms 100` runs during each timing phase and is stored with the job. If thermal or HW-slowdown bits are set, or the SM clock drops below 0.9× the run's median: cool down 10 s and re-time once. If it's still unstable, accept with a `CLOCK_UNSTABLE` flag.
-- **Baseline drift:** the baseline refresher re-times eager every 20 minutes (or 25 jobs) and stores every measurement. Speedups always use the most recent baseline, and its timestamp is shown.
+- **Baseline drift:** the baseline refresher re-times eager every 20 minutes (or 25 jobs) and stores every measurement. Speedups use the most recent baseline measured at the candidate's memory clock (next point), and its timestamp is shown.
+- **Memory clock:** the MX450 runs its memory at 3000 or 3500 MHz and switches on its own, staying at one for minutes at a time (reads at ~43 or ~50 GB/s). The clock log records which one each baseline, bandwidth probe and candidate ran at.
+  - If it changes while a job is being timed, the job is timed again at once, in both modes. If it changes again, the result gets a `MEM_CLOCK_CHANGED` flag.
+  - A candidate is compared only with a baseline and a bandwidth measured in the last 20 minutes at the same memory clock. If there is none, the judge times the baseline again in its own process, at most twice. If they still differ, the result gets a `MEM_CLOCK_MISMATCH` flag: its speedup is not reliable, and the speed limit is scaled up so that honest work isn't rejected.
+  - Without this, a baseline timed at 3000 MHz raised the speedup of a kernel timed at 3500 MHz from 4.0× to 4.8× and got it rejected as faster than the memory allows.
 - **Later, for the final numbers:** `python -m judge.final_eval` runs baseline and candidate in alternating fresh processes (B C B C B C) from a clean checkout, on held-out shapes (#42, #52).
 
 ---

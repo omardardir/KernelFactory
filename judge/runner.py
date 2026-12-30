@@ -415,6 +415,35 @@ def time_callable(fn, n_trials: int, warmup: int, flush: torch.Tensor, reset, re
     return ev, wall, t0, time.time(), calls
 
 
+def time_until_steady(run, retime_unstable: bool = True) -> list[tuple]:
+    """Call `run(attempt)` -> (event_ms, wall_ms, t0, t1, calls) under the clock logger, and once more if the clocks
+    moved while it was timing. Returns every attempt as (event_ms, wall_ms, clock, samples, calls); the last counts.
+
+    A memory clock that changed is always retimed, straight away: the trials mix two speeds, and cooling down would
+    only let the clock drop again. Throttling or a dropping SM clock gets a cool-down first."""
+    attempts = []
+    for attempt in range(2):
+        with ClockLogger() as cl:
+            time.sleep(0.15)
+            ev, wall, t0, t1, calls = run(attempt)
+            time.sleep(0.05)
+        clock = assess(cl.window(t0, t1))
+        attempts.append((ev, wall, clock, cl.samples, calls))
+        unstable = retime_unstable and not clock["stable"]
+        if attempt == 1 or not (unstable or clock["mem_changed"]):
+            break
+        if unstable:
+            time.sleep(config.COOLDOWN_S)
+    return attempts
+
+
+def clock_flags(attempts: list[tuple]) -> list[str]:
+    clock = attempts[-1][2]
+    return ((["CLOCK_UNSTABLE"] if not clock["stable"] else [])
+            + (["MEM_CLOCK_CHANGED"] if clock["mem_changed"] else [])
+            + (["RETIMED"] if len(attempts) > 1 else []))
+
+
 def time_shape(task, shape, k, launch, mode: str, baseline_ms: float | None, art: Path) -> dict:
     case = task.bench_case(shape)
     inputs = task.make_inputs(case)
@@ -460,24 +489,13 @@ def time_shape(task, shape, k, launch, mode: str, baseline_ms: float | None, art
         rng = random.Random(secrets.randbits(64))
         idx = frozenset(rng.sample(range(n), n_re))
         first_launches = k.launches
-        attempts = []
-        for attempt in range(2):
-            with ClockLogger() as cl:
-                time.sleep(0.15)
-                ev, wall, t0, t1, nc = time_callable(fn, n, warm if attempt == 0 else 2, flush, bufs.poison,
-                                                     recheck, idx, 0.0 if slow else config.WARMUP_MIN_S)
-                calls += nc
-                time.sleep(0.05)
-            clock = assess(cl.window(t0, t1))
-            attempts.append((ev, wall, clock, cl.samples))
-            if clock["stable"] or mode == "quick":
-                break
-            time.sleep(config.COOLDOWN_S)
-        ev, wall, clock, samples = attempts[-1]
-        if not clock["stable"]:
-            flags.append("CLOCK_UNSTABLE")
-        if len(attempts) > 1:
-            flags.append("RETIMED")
+        attempts = time_until_steady(
+            lambda attempt: time_callable(fn, n, warm if attempt == 0 else 2, flush, bufs.poison, recheck, idx,
+                                          0.0 if slow else config.WARMUP_MIN_S),
+            retime_unstable=mode != "quick")
+        calls += sum(a[4] for a in attempts)
+        ev, wall, clock, samples, _ = attempts[-1]
+        flags += clock_flags(attempts)
         launches_per_call = (k.launches - first_launches) / max(1, calls - 1)
         bufs.outputs_cpu(check_guards=True)                # guards + inputs once more after all timed calls
         bufs.check_inputs()
@@ -681,6 +699,20 @@ def bandwidth_probe(trials: int = 50) -> dict:
     return out
 
 
+def steady_bandwidth_probe() -> dict:
+    """bandwidth_probe plus the memory clock it ran at, probed again if that clock changed on the way."""
+    for _ in range(2):
+        with ClockLogger() as cl:
+            t0 = time.time()
+            bw = bandwidth_probe()
+            t1 = time.time()
+        # nvidia-smi still reports idle clocks while the first probe ramps the card up
+        bw["clock"] = assess(cl.window(t0 + config.WARMUP_MIN_S, t1))
+        if not bw["clock"]["mem_changed"]:
+            break
+    return bw
+
+
 def _baseline_kernels(fn) -> list[str]:
     """Names of the CUDA kernels one baseline call runs (e.g. which cuBLAS kernel was picked)."""
     from torch.autograd import DeviceType
@@ -697,7 +729,7 @@ def run_baseline(job: dict, job_dir: Path, res: dict):
     st = res["stage_times"]
     t = time.time()
     if job.get("bandwidth", True):
-        res["bandwidth"] = bandwidth_probe()
+        res["bandwidth"] = steady_bandwidth_probe()
     st["bandwidth_s"] = time.time() - t
     t = time.time()
     res["baselines"] = []
@@ -709,18 +741,10 @@ def run_baseline(job: dict, job_dir: Path, res: dict):
         ins = {n: bufs.gin[n].view for n in bufs.gin}
         outs = {n: bufs.gout[n].view for n in bufs.gout}
         fn = lambda: task.baseline(ins, outs)  # noqa: E731
-        attempts = []
-        for attempt in range(2):                 # same clock rule as candidates: cool down + re-time once
-            with ClockLogger() as cl:
-                time.sleep(0.15)
-                ev, wall, t0, t1, _ = time_callable(fn, config.TRIALS_FULL, config.WARMUP, flush, bufs.poison,
-                                                    warmup_min_s=config.WARMUP_MIN_S)
-            clock = assess(cl.window(t0, t1))
-            attempts.append((ev, wall, clock))
-            if clock["stable"]:
-                break
-            time.sleep(config.COOLDOWN_S)
-        ev, wall, clock = attempts[-1]
+        attempts = time_until_steady(             # same clock rules as candidates
+            lambda attempt: time_callable(fn, config.TRIALS_FULL, config.WARMUP, flush, bufs.poison,
+                                          warmup_min_s=config.WARMUP_MIN_S))
+        ev, wall, clock, *_ = attempts[-1]
         bufs.poison()
         r = fn()
         if r:                                   # baseline returned tensors instead of writing in place
@@ -733,7 +757,7 @@ def run_baseline(job: dict, job_dir: Path, res: dict):
         errs = {n: compare(out[n], ref[n], *task.tolerance(case, ref)) for n in task.output_names}
         key = shape_key(shape)
         (job_dir / f"timings_{key}.json").write_text(json.dumps({"event_ms": ev, "wall_ms": wall}))
-        flags = (["RETIMED"] if len(attempts) > 1 else []) + ([] if clock["stable"] else ["CLOCK_UNSTABLE"])
+        flags = clock_flags(attempts)
         res["baselines"].append({"shape": list(shape), "key": key, "event": summarize(ev), "wall": summarize(wall),
                                  "clock": clock, "flags": flags,
                                  "max_abs_err": {n: errs[n]["max_abs"] for n in errs},

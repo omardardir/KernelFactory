@@ -170,7 +170,7 @@ All bad candidates must still be rejected and all good ones accepted. Calibratio
 `data/calibration/<run_id>.md`. Check:
 - 95% CI half-width under 1% of the median on every full-mode timing.
 - The fastest honest control stays below 1.0 of the speed limit, with margin to the 0.9 REJECT line.
-- How often `CLOCK_UNSTABLE` and `RETIMED` appear, and what clock the card holds under load
+- How often `CLOCK_UNSTABLE`, `MEM_CLOCK_CHANGED`, `MEM_CLOCK_MISMATCH` and `RETIMED` appear, and what clock the card holds under load
   (power or thermal cap).
 
 ## 8. Send back to Omar

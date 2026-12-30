@@ -203,8 +203,9 @@ def get_task(task: str) -> str:
                          f"{config.MAX_SM_CLOCK_MHZ} MHz max boost clock (the speed-of-light rule uses this clock)")
         b = db.latest_baseline(c, t.name, key)
         if b:
+            mem = f", memory at {b['mem_mhz']:.0f} MHz" if b["mem_mhz"] else ""
             lines.append(f"- {t.baseline_label} baseline {key}: {b['median_ms']:.3f} ms (measured "
-                         f"{time.strftime('%H:%M', time.localtime(b['measured_at']))})")
+                         f"{time.strftime('%H:%M', time.localtime(b['measured_at']))}{mem})")
     lines.append(f"- feedback policy: hidden-case failures show {'nothing' if config.STRICT_HIDDEN_FEEDBACK else 'a coarse hint'}")
     lines.append(f"- queue: at most {config.MAX_QUEUED_PER_AGENT} unfinished jobs per agent_id")
     return "\n".join(lines)

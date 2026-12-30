@@ -7,7 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from judge import config, db, verdict
+from judge import config, db, integrity, verdict
 from judge.tasks.base import load_task
 
 STDOUT_LIMIT = 64 * 1024
@@ -83,10 +83,57 @@ def baseline_rows(c, task) -> dict[str, dict]:
 def current_bw(c, task=None) -> float:
     """Speed-limit bandwidth for a task: the read-only probe for read-dominated tasks, else the best
     read+write probe."""
-    r = db.latest_bandwidth(c)
+    return _probe_bw(db.latest_bandwidth(c), task)
+
+
+def _probe_bw(r: dict | None, task=None) -> float:
     if task is not None and getattr(task, "traffic", "rw") == "read":
         return (r["read_gbs"] if r and r.get("read_gbs") else config.FALLBACK_READ_BW_GBS)
     return r["gbs"] if r else config.FALLBACK_COPY_BW_GBS
+
+
+def references(c, task, clocks: dict[str, dict]) -> tuple[dict[str, dict], dict[str, float], list[str]]:
+    """What to hold a candidate's timings against: baselines and speed-limit bandwidths measured recently at the
+    memory clock each shape was timed at. clocks: shape_key -> clocklog.assess() of that timing.
+
+    Returns (baseline rows, bandwidths, shape keys with no match). An unmatched shape still gets the latest
+    baseline, and a bandwidth scaled up to its memory clock, so the judge's own drift can't reject honest work."""
+    since = time.time() - config.BASELINE_REFRESH_S
+    rows, bws, unmatched = {}, {}, []
+    for key, clock in clocks.items():
+        mem = clock.get("mem")
+        if mem or not clock.get("mem_max"):              # one memory clock, or no clock data at all
+            b = db.latest_baseline(c, task.name, key, mem, since if mem else 0)
+            p = db.latest_bandwidth(c, mem, since if mem else 0)
+        else:                                            # it changed during the timing: nothing can match
+            b = p = None
+        if b is None or (p is None and task.bound == "memory"):
+            unmatched.append(key)
+        b = b or db.latest_baseline(c, task.name, key)
+        if b:
+            rows[key] = b
+        if p:
+            bws[key] = _probe_bw(p, task)
+        else:
+            p = db.latest_bandwidth(c)
+            fallback = _probe_bw(None, task)
+            if p and p["mem_mhz"] and clock.get("mem_max"):
+                bws[key] = _probe_bw(p, task) * max(1.0, clock["mem_max"] / p["mem_mhz"])
+            else:
+                bws[key] = max(_probe_bw(p, task), fallback)
+    return rows, bws, unmatched
+
+
+def matched_references(c, task, clocks: dict[str, dict]) -> tuple[dict[str, dict], dict[str, float], list[str]]:
+    """references(), timing the baseline again (in its own process, as always) while it was measured at another
+    memory clock than the candidate."""
+    refs = references(c, task, clocks)
+    for _ in range(config.BASELINE_REMEASURE_MAX):
+        if not any(clocks[key].get("mem") for key in refs[2]):
+            break
+        measure_baseline(c, task.name, bandwidth=True)
+        refs = references(c, task, clocks)
+    return refs
 
 
 def bandwidth_is_fresh(c, max_age_s: float = BANDWIDTH_REUSE_S) -> bool:
@@ -104,20 +151,32 @@ def baseline_is_fresh(c, task_name: str, max_age_s: float = config.BASELINE_REFR
     return all(time.time() - r["measured_at"] < max_age_s for r in rows.values())
 
 
-def execute_baseline(c, job_id: str, task_name: str) -> dict:
-    """Run a baseline job (job row must exist). Stores baselines + bandwidth probe."""
+def measure_baseline(c, task_name: str, bandwidth: bool | None = None) -> str:
+    """Create a baseline job and run it right away, outside the daemon's queue. Returns the job id."""
+    now = time.time()
+    job_id = db.insert_new_job(c, {"kind": "baseline", "task": task_name, "mode": "baseline", "run_id": "baseline",
+                                   "agent_id": "judge", "submitted_at": now, "enqueued_at": now, "status": "queued",
+                                   "judge_manifest_sha": integrity.manifest_sha()})
+    execute_baseline(c, job_id, task_name, bandwidth)
+    return job_id
+
+
+def execute_baseline(c, job_id: str, task_name: str, bandwidth: bool | None = None) -> dict:
+    """Run a baseline job (job row must exist). Stores baselines + bandwidth probe. bandwidth: probe it or not;
+    None probes only if the last probe is old."""
     d = job_dir(job_id)
     started = time.time()
     db.update_job(c, job_id, status="running", started_at=started,
                   queue_wait_s=(started - (db.get_job(c, job_id).get("enqueued_at") or started)))
     task = load_task(task_name)
     raw = spawn_runner(d, {"job_id": job_id, "kind": "baseline", "task": task_name, "mode": "baseline",
-                           "bandwidth": not bandwidth_is_fresh(c)},
+                           "bandwidth": not bandwidth_is_fresh(c) if bandwidth is None else bandwidth},
                        config.JOB_TIMEOUT_S["baseline"])
     fin_t = time.time()
     if raw.get("status") == "ok":
         if raw.get("bandwidth"):
-            db.add_bandwidth(c, job_id, raw["bandwidth"]["gbs"], fin_t, raw["bandwidth"].get("read_gbs"))
+            db.add_bandwidth(c, job_id, raw["bandwidth"]["gbs"], fin_t, raw["bandwidth"].get("read_gbs"),
+                             (raw["bandwidth"].get("clock") or {}).get("mem"))
         for b in raw["baselines"]:
             db.add_baseline(c, job_id, task_name, b["key"], b["event"], fin_t, b)
         bw_s = f"copy BW {raw['bandwidth']['gbs']:.1f} GB/s" if raw.get("bandwidth") else f"copy BW {current_bw(c):.1f} GB/s (reused)"
@@ -166,8 +225,13 @@ def execute_candidate(c, job_id: str, timeout_s: float | None = None) -> dict:
             "baseline_ms": {k: r["median_ms"] for k, r in bls.items()}}
     raw = spawn_runner(d, spec, timeout_s or config.JOB_TIMEOUT_S[j["mode"]])
     finished = time.time()
-    bw = current_bw(c, task)
-    fin = verdict.finalize(raw, task, bls, bw)
+    bws = {}
+    if raw.get("status") == "ok":
+        clocks = {tm["key"]: tm.get("clock") or {} for tm in raw["timing"]}
+        bls, bws, unmatched = matched_references(c, task, clocks)
+        if unmatched:
+            raw.setdefault("flags", []).append("MEM_CLOCK_MISMATCH")
+    fin = verdict.finalize(raw, task, bls, bws)
     for tm in raw.get("timing", []) or []:
         p = d / f"clock_{tm['key']}.json"
         if p.exists():
@@ -175,7 +239,7 @@ def execute_candidate(c, job_id: str, timeout_s: float | None = None) -> dict:
     j = db.get_job(c, job_id)
     j.update(test_time_s=finished - started, turnaround_s=finished - j["submitted_at"],
              queue_wait_s=started - (j.get("enqueued_at") or started))
-    summ = verdict.summary_text(j, fin, task, bw)
+    summ = verdict.summary_text(j, fin, task)
     fields = {k: v for k, v in fin.items() if k not in ("shapes",)}
     db.update_job(c, job_id, status="done", finished_at=finished, test_time_s=j["test_time_s"],
                   turnaround_s=j["turnaround_s"], summary=summ, **fields)

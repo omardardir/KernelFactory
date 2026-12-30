@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 
 from judge import config
+from judge.clocklog import same_mem_clock
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -26,7 +27,7 @@ CREATE TABLE IF NOT EXISTS baselines (
   median_ms REAL, ci_lo_ms REAL, ci_hi_ms REAL, measured_at REAL, result TEXT
 );
 CREATE TABLE IF NOT EXISTS bandwidth_probes (
-  id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, gbs REAL, measured_at REAL, read_gbs REAL
+  id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT, gbs REAL, measured_at REAL, read_gbs REAL, mem_mhz REAL
 );
 CREATE TABLE IF NOT EXISTS clock_samples (
   job_id TEXT, shape_key TEXT, t REAL, sm REAL, mem REAL, temp REAL, reasons INTEGER, util REAL
@@ -55,6 +56,8 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
         cols = {r["name"] for r in c.execute("PRAGMA table_info(bandwidth_probes)")}
         if "read_gbs" not in cols:                       # databases from before M7
             c.execute("ALTER TABLE bandwidth_probes ADD COLUMN read_gbs REAL")
+        if "mem_mhz" not in cols:                        # databases from before memory clocks were matched
+            c.execute("ALTER TABLE bandwidth_probes ADD COLUMN mem_mhz REAL")
     conns[key] = c
     return c
 
@@ -107,15 +110,24 @@ def get_job(c, job_id: str) -> dict | None:
     return dict(r) if r else None
 
 
-def latest_baseline(c, task: str, shape_key: str) -> dict | None:
-    r = c.execute("SELECT * FROM baselines WHERE task=? AND shape_key=? ORDER BY measured_at DESC LIMIT 1",
-                  (task, shape_key)).fetchone()
-    return dict(r) if r else None
+def _latest_at_mem_clock(rows, mem_mhz: float | None) -> dict | None:
+    """First of `rows` (newest first), or the first one measured at the given memory clock."""
+    for r in map(dict, rows):
+        if mem_mhz is None or (r["mem_mhz"] and same_mem_clock(r["mem_mhz"], mem_mhz)):
+            return r
+    return None
 
 
-def latest_bandwidth(c) -> dict | None:
-    r = c.execute("SELECT * FROM bandwidth_probes ORDER BY measured_at DESC LIMIT 1").fetchone()
-    return dict(r) if r else None
+def latest_baseline(c, task: str, shape_key: str, mem_mhz: float | None = None, since: float = 0) -> dict | None:
+    return _latest_at_mem_clock(
+        c.execute("SELECT *, json_extract(result, '$.clock.mem') AS mem_mhz FROM baselines "
+                  "WHERE task=? AND shape_key=? AND measured_at>=? ORDER BY measured_at DESC",
+                  (task, shape_key, since)), mem_mhz)
+
+
+def latest_bandwidth(c, mem_mhz: float | None = None, since: float = 0) -> dict | None:
+    return _latest_at_mem_clock(
+        c.execute("SELECT * FROM bandwidth_probes WHERE measured_at>=? ORDER BY measured_at DESC", (since,)), mem_mhz)
 
 
 def add_baseline(c, job_id, task, shape_key, summ: dict, measured_at: float, result: dict):
@@ -124,9 +136,9 @@ def add_baseline(c, job_id, task, shape_key, summ: dict, measured_at: float, res
                                           measured_at, json.dumps(result, default=str)))
 
 
-def add_bandwidth(c, job_id, gbs, measured_at, read_gbs=None):
-    c.execute("INSERT INTO bandwidth_probes (job_id, gbs, measured_at, read_gbs) VALUES (?,?,?,?)",
-              (job_id, gbs, measured_at, read_gbs))
+def add_bandwidth(c, job_id, gbs, measured_at, read_gbs=None, mem_mhz=None):
+    c.execute("INSERT INTO bandwidth_probes (job_id, gbs, measured_at, read_gbs, mem_mhz) VALUES (?,?,?,?,?)",
+              (job_id, gbs, measured_at, read_gbs, mem_mhz))
 
 
 def add_clock_samples(c, job_id, shape_key, samples: list[dict]):

@@ -67,15 +67,24 @@ class ClockLogger:
         return [s for s in self.samples if t0 <= s["t"] <= t1]
 
 
+def same_mem_clock(a: float, b: float) -> bool:
+    return abs(a - b) <= config.MEM_CLOCK_TOL * max(a, b)
+
+
 def assess(samples: list[dict]) -> dict:
     """Summary + stability verdict for samples taken during a timing phase.
 
     Samples flagged GPU-idle (reason bit 0x1, e.g. while the host compares an output) are excluded
-    from the clock-drop rule: an idle GPU ramps its clocks down by design."""
+    from the clock rules: an idle GPU ramps its clocks down by design.
+
+    `mem` is the memory clock the whole phase ran at. It is None when there were no samples or when the clock
+    changed on the way (`mem_changed`), because such a timing belongs to no single memory clock."""
     busy = [s for s in samples if s["sm"] and not (int(s["reasons"] or 0) & 0x1)]
     sm = [s["sm"] for s in busy] or [s["sm"] for s in samples if s["sm"]]
     if not sm:
-        return {"n": 0, "stable": True, "note": "no clock samples"}
+        return {"n": 0, "stable": True, "note": "no clock samples", "mem": None, "mem_max": None, "mem_changed": False}
+    mem = sorted(s["mem"] for s in busy if s["mem"])
+    mem_changed = bool(mem) and not same_mem_clock(mem[0], mem[-1])
     sm_sorted = sorted(sm)
     med = sm_sorted[len(sm) // 2]
     reasons = 0
@@ -85,6 +94,8 @@ def assess(samples: list[dict]) -> dict:
     bad_bits = reasons & config.BAD_THROTTLE_BITS
     dropped = min(sm) < config.CLOCK_DROP_FRACTION * med
     return {"n": len(sm), "n_idle": len(samples) - len(busy), "sm_max": max(sm), "sm_median": med, "sm_min": min(sm),
+            "mem": mem[len(mem) // 2] if mem and not mem_changed else None, "mem_max": mem[-1] if mem else None,
+            "mem_changed": mem_changed,
             "temp_max": max((s["temp"] or 0) for s in samples),
             "reasons_seen": hex(reasons), "stable": not (bad_bits or dropped),
             "why_unstable": ("throttle bits " + hex(bad_bits)) if bad_bits else ("SM clock dropped" if dropped else "")}

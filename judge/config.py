@@ -59,6 +59,11 @@ TIMER_MISMATCH_HI = 1.5
 CLOCK_SAMPLE_MS = 100
 CLOCK_DROP_FRACTION = 0.9
 COOLDOWN_S = 10.0
+# The card runs its memory at one of several clocks and switches on its own: the MX450 sits at 3000 or 3500 MHz for
+# minutes at a time (reads at ~43 or ~50 GB/s). Two timings are only comparable at the same memory clock, so clocks
+# further apart than this fraction count as different.
+MEM_CLOCK_TOL = 0.05
+BASELINE_REMEASURE_MAX = 2           # tries at a baseline that matches the candidate's memory clock
 # clocks_event_reasons bits that mean throttling we don't accept silently
 BAD_THROTTLE_BITS = 0x8 | 0x20 | 0x40 | 0x80   # HW slowdown, SW thermal, HW thermal, HW power brake
 

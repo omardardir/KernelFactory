@@ -15,12 +15,8 @@ from judge import db, integrity, jobs, preflight
 def ensure_baseline(c, task_name: str, force=False):
     if not force and jobs.baseline_is_fresh(c, task_name):
         return
-    now = time.time()
-    job_id = db.insert_new_job(c, {"kind": "baseline", "task": task_name, "mode": "baseline",
-                      "run_id": "baseline", "agent_id": "judge", "submitted_at": now, "enqueued_at": now,
-                      "status": "queued", "judge_manifest_sha": integrity.manifest_sha()})
-    print(f"[run_local] timing baseline ({job_id}) ...", file=sys.stderr)
-    jobs.execute_baseline(c, job_id, task_name)
+    print("[run_local] timing baseline ...", file=sys.stderr)
+    job_id = jobs.measure_baseline(c, task_name)
     print(db.get_job(c, job_id)["summary"], file=sys.stderr)
 
 

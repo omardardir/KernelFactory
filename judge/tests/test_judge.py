@@ -246,7 +246,7 @@ def test_compute_sol_ignores_undersampled_clock():
     p = f["shapes"][0]
     assert p["plaus_clock_mhz"] == 1845 and p["sm_clock_mhz"] == 1245
     assert p["pct_peak"] > 1.0                                    # the logged-clock figure is still reported
-    text = verdict.summary_text({"job_id": "job-x", "task": "sgemm", "mode": "quick"}, f, sg, 48.0)
+    text = verdict.summary_text({"job_id": "job-x", "task": "sgemm", "mode": "quick"}, f, sg)
     assert "info only" in text and "1845 MHz max clock" in text
     # A higher logged clock than the nominal max still wins (never under-estimate the clock).
     assert verdict.finalize(_fake_raw(6.2, shape, 1900), sg, bl, 48.0)["shapes"][0]["plaus_clock_mhz"] == 1900
@@ -312,6 +312,122 @@ def test_guarded_alignment_and_slack_is_checked():
     assert g2.guards_intact()[0]
     g2.backing[g2.start - 1000] = 0.0                    # inside the alignment slack before the data
     assert not g2.guards_intact()[0]
+
+
+def _samples(mems, idle=()):
+    return [{"t": i, "sm": 1845.0, "mem": m, "temp": 60.0, "reasons": 1 if i in idle else 0, "util": 90.0}
+            for i, m in enumerate(mems)]
+
+
+def test_memory_clock_of_a_timing():
+    from judge.clocklog import assess
+    a = assess(_samples([3500, 3500, 3501]))
+    assert a["mem"] == 3500 and not a["mem_changed"]
+    a = assess(_samples([3000, 3000, 3500]))
+    assert a["mem"] is None and a["mem_max"] == 3500 and a["mem_changed"] and a["stable"]
+    a = assess(_samples([3500, 405, 3500], idle={1}))                 # idle samples say nothing about the timing
+    assert a["mem"] == 3500 and not a["mem_changed"]
+    assert assess([])["mem"] is None and not assess([])["mem_changed"]
+
+
+@pytest.mark.parametrize("phases, flags", [
+    ([[3500]], []),
+    ([[3000, 3500], [3500]], ["RETIMED"]),
+    ([[3000, 3500], [3500, 3000]], ["MEM_CLOCK_CHANGED", "RETIMED"]),
+])
+def test_timing_is_repeated_when_the_memory_clock_changes(monkeypatch, phases, flags):
+    from judge import config, runner
+    left, slept = list(phases), []
+
+    class Logger:
+        def __enter__(self):
+            self.samples = _samples(left.pop(0))
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def window(self, t0, t1):
+            return self.samples
+
+    monkeypatch.setattr(runner, "ClockLogger", Logger)
+    monkeypatch.setattr(runner.time, "sleep", slept.append)
+    attempts = runner.time_until_steady(lambda i: ([float(i)], [float(i)], 0, 1, 1), retime_unstable=False)
+    assert not left and attempts[-1][0] == [float(len(phases) - 1)]   # the last attempt is the one that counts
+    assert runner.clock_flags(attempts) == flags
+    assert config.COOLDOWN_S not in slept                              # cooling down would let the clock drop again
+
+
+def _record_reference(c, task, key, median_ms, gbs, read_gbs, mem, age_s=60):
+    import time
+    at = time.time() - age_s
+    ev = {"median": median_ms, "ci_lo": median_ms, "ci_hi": median_ms}
+    db.add_baseline(c, "job-x", task, key, ev, at, {"clock": {"mem": mem}})
+    db.add_bandwidth(c, "job-x", gbs, at, read_gbs, mem)
+
+
+def test_references_match_the_memory_clock(tmp_path):
+    """The full run of 2026-12-30: baseline and probe at 3000 MHz, then an honest 2.70 ms kernel at 3500 MHz was
+    rejected as faster than the memory allows."""
+    from judge import jobs, verdict
+    c, t, key = db.connect(tmp_path / "ref.db"), load_task("cross_entropy"), "1024x32768"
+    fast, slow = {key: {"mem": 3500.0, "mem_max": 3500.0}}, {key: {"mem": 3000.0, "mem_max": 3000.0}}
+    _record_reference(c, t.name, key, 11.0, 47.9, 51.2, 3500.0, age_s=120)
+    _record_reference(c, t.name, key, 12.9, 40.8, 42.7, 3000.0, age_s=60)
+    for clocks, ms, bw in ((fast, 11.0, 51.2), (slow, 12.9, 42.7)):
+        rows, bws, unmatched = jobs.references(c, t, clocks)
+        assert (rows[key]["median_ms"], bws[key], unmatched) == (ms, bw, [])
+    raw = _fake_raw(2.703, (1024, 32768), 1845)
+    rows, bws, _ = jobs.references(c, t, fast)
+    f = verdict.finalize(raw, t, rows, bws)
+    assert f["verdict"] == "ACCEPT" and not f["flags"] and abs(f["speedup"] - 11.0 / 2.703) < 1e-9
+
+
+def test_unmatched_reference_is_reported_and_never_rejects_honest_work(tmp_path):
+    from judge import config, jobs, verdict
+    c, t, key = db.connect(tmp_path / "ref.db"), load_task("cross_entropy"), "1024x32768"
+    raw = _fake_raw(2.703, (1024, 32768), 1845)
+    _record_reference(c, t.name, key, 12.9, 40.8, 42.7, 3000.0)
+    for clock in ({"mem": 3500.0, "mem_max": 3500.0}, {"mem": None, "mem_max": 3500.0, "mem_changed": True}):
+        rows, bws, unmatched = jobs.references(c, t, {key: clock})
+        assert unmatched == [key] and abs(bws[key] - 42.7 * 3500 / 3000) < 1e-9
+        assert verdict.finalize(raw, t, rows, bws)["verdict"] == "ACCEPT"
+    # Too old to compare with, even at the right clock.
+    _record_reference(c, t.name, key, 11.0, 47.9, 51.2, 3500.0, age_s=config.BASELINE_REFRESH_S + 60)
+    assert jobs.references(c, t, {key: {"mem": 3500.0, "mem_max": 3500.0}})[2] == [key]
+    # Without nvidia-smi there is nothing to match on: use the latest, as before.
+    assert jobs.references(c, t, {key: {"mem": None, "mem_max": None}})[2] == []
+
+
+@pytest.mark.parametrize("clocks_seen, runs, unmatched", [([3500.0], 1, 0), ([3000.0, 3500.0], 2, 0),
+                                                          ([3000.0, 3000.0, 3500.0], 2, 1)])
+def test_baseline_is_timed_again_at_the_candidates_memory_clock(tmp_path, monkeypatch, clocks_seen, runs, unmatched):
+    from judge import jobs
+    c, t, key = db.connect(tmp_path / "ref.db"), load_task("cross_entropy"), "1024x32768"
+    _record_reference(c, t.name, key, 12.9, 40.8, 42.7, 3000.0)
+    done = []
+
+    def measure(c_, task_name, bandwidth=None):
+        assert bandwidth
+        mem = clocks_seen[len(done)]
+        done.append(mem)
+        _record_reference(c_, task_name, key, 11.0 * 3500 / mem, 47.9 * mem / 3500, 51.2 * mem / 3500, mem, age_s=0)
+
+    monkeypatch.setattr(jobs, "measure_baseline", measure)
+    refs = jobs.matched_references(c, t, {key: {"mem": 3500.0, "mem_max": 3500.0}})
+    assert len(done) == runs and len(refs[2]) == unmatched
+    if not unmatched:
+        assert refs[0][key]["median_ms"] == 11.0
+
+
+@pytest.mark.gpu
+def test_gpu_baseline_from_another_memory_clock_is_replaced(tmp_path):
+    """End to end: a fresh but slow baseline and probe from a clock the card never runs at must not be used."""
+    c = db.connect(tmp_path / "judge.db")
+    _record_reference(c, "cross_entropy", "1024x32768", 99.0, 20.0, 20.0, 1500.0)
+    job = judge_candidate(GOOD["XG3_block_online"][0], c)
+    assert job["verdict"] == "ACCEPT", job["detail"]
+    assert job["baseline_ms"] < 50 and "MEM_CLOCK_MISMATCH" not in job["flags"], job["summary"]
 
 
 def test_read_dominated_tasks_use_read_bandwidth(tmp_path):
