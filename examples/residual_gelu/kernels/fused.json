@@ -1,0 +1,10 @@
+{
+  "task": "residual_gelu",
+  "idea": "both operations in one pass over memory",
+  "mode": "full",
+  "kernel_names": [
+    "residual_gelu"
+  ],
+  "cuda_source": "extern \"C\" __global__ void residual_gelu(const float* x, const float* y, float* out, long long n) {\n  long long step = (long long)gridDim.x * blockDim.x;\n  for (long long i = blockIdx.x * (long long)blockDim.x + threadIdx.x; i < n; i += step) {\n    float v = y[i];\n    out[i] = x[i] + 0.5f * v * (1.f + erff(v * 0.70710678f));\n  }\n}\n",
+  "launcher": "BLOCK = 256\n\ndef launch(k, x, y, out):\n    n = x.shape[0]\n    grid = min(cdiv(n, BLOCK), NUM_SMS * 8)\n    k.residual_gelu(grid=grid, block=BLOCK, args=[x, y, out, i64(n)])\n"
+}

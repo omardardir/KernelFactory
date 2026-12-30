@@ -1,0 +1,3 @@
+# The judge reads this file when it is started in this folder. Paths are relative to it.
+tasks = ["task.py:TASK"]
+checks = ["checks.py:NoSpills"]

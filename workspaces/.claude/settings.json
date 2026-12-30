@@ -1,5 +1,6 @@
 {
   "enableAllProjectMcpServers": true,
+  "claudeMdExcludes": ["**/!(workspaces)/CLAUDE.md"],
   "permissions": {
     "allow": [
       "mcp__kernel-judge__get_task",
@@ -13,8 +14,10 @@
     "deny": [
       "Read(../kernel_judge/**)",
       "Read(../tests/**)",
+      "Read(../examples/**)",
       "Edit(../kernel_judge/**)",
       "Edit(../tests/**)",
+      "Edit(../examples/**)",
       "Write(../kernel_judge/**)",
       "Write(../tests/**)",
       "Read(../kernel_judge.toml)",
@@ -25,6 +28,7 @@
       "Write(../data/**)",
       "Read(../.venv/**)",
       "Read(../JUDGE_PLAN.md)",
+      "Read(../CLAUDE.md)",
       "Bash(python:*)",
       "Bash(python3:*)",
       "Bash(py:*)",

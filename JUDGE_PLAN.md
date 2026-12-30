@@ -2,6 +2,9 @@
 
 *Written 2026-12-07. Based on the study proposal, a checklist of reference kernels and judge requirements, and probes run on this laptop the same day (§1). "The proposal" and "checklist #N" below refer to those two documents, which are not part of this repo. Revised the same day after a headroom probe of all five kernels (§2.1).*
 
+> **This is the original plan, kept for its reasoning and measurements.** Parts of it are out of date. For how the judge
+> works today, see [README.md](README.md) and [CLAUDE.md](CLAUDE.md).
+
 ---
 
 ## 0. Summary
@@ -553,9 +556,6 @@ Positive controls per study task: the naive and textbook kernels from the §2.1 
 
 ## 13. Environment setup (no CUDA, no torch download)
 
-```powershell
-cd C:\Users\omara\Desktop\projects\KernelFactory
-```
 ```powershell
 uv venv --python 3.13
 ```

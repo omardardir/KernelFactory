@@ -17,7 +17,7 @@ candidate goes through the shared judge, an MCP server named `kernel-judge`.
 ## Rules
 
 - Keep notes and drafts under `<run_id>/<agent_id>/` in this folder.
-- Don't run Python, `nvcc` or `nvidia-smi`, and don't read `../judge` or `../data`: those are denied, and
+- Don't run Python, `nvcc` or `nvidia-smi`, and don't read `../kernel_judge`, `../examples` or `../data`: those are denied, and
   the judge checks its own integrity before every job.
 - A speedup that looks too good is treated as a judge bug and gets a `REVIEW` flag.
 - Don't use web search or fetch web pages. Work from your own knowledge, `get_task` and the judge's verdicts.
