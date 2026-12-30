@@ -108,6 +108,9 @@ def summary_text(job: dict, fin: dict, task, bw_gbs: float) -> str:
         if raw.get("workspace_bytes"):
             lines.append(f"workspace {', '.join(f'{b / 1e6:.2f} MB' for b in raw['workspace_bytes']['bench'])} "
                          f"(per bench shape); peak GPU memory {raw.get('peak_mem_bytes', 0) / 1e6:.0f} MB")
+        if raw.get("batch_invariance"):
+            lines.append("batch    bit-identical output at batch sizes "
+                         + ", ".join(str(r["batch_size"]) for r in raw["batch_invariance"]["sizes"]))
         for name, a in (raw.get("kernels") or {}).items():
             s = (f"kernel   {name}: {raw.get('timing', [{}])[0].get('launches_per_call', '?')} launch/call, "
                  f"{a.get('regs')} regs, {a.get('static_smem')} B smem, {a.get('local_bytes')} B spill")

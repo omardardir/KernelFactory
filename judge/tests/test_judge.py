@@ -251,6 +251,27 @@ def test_sgemm_tolerance_is_cublas_relative():
         sg._errs = None
 
 
+def test_bit_diff():
+    import torch
+    from judge.runner import bit_diff
+    ref = torch.randn(4, 3, 5)
+    assert bit_diff(ref.clone(), ref)["n_diff"] == 0
+    out = ref.clone()
+    out[2, 1, 3] = torch.nextafter(out[2, 1, 3], torch.tensor(float("inf")))      # a single last-bit change
+    d = bit_diff(out, ref)
+    assert d["n_diff"] == 1 and d["seqs_diff"] == [2] and d["max_ulp"] == 1 and d["max_abs"] > 0
+    z = torch.zeros(2, 3)
+    assert bit_diff(-z, z)["n_diff"] == 6                                         # -0.0 is not bit-identical to 0.0
+
+
+def test_batch_cases_fit_the_batch_sizes():
+    from judge import config
+    for name in SUITES:
+        case = load_task(name).batch_case
+        assert case is None or all(case.shape[0] % bs == 0 for bs in config.BATCH_SIZES), name
+    assert load_task("attention").batch_case is not None
+
+
 # ------------------------------------------------------------------ guards (GPU, quick)
 
 @pytest.mark.gpu

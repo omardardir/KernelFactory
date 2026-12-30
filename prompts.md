@@ -116,7 +116,7 @@ write down the start time and the deadline. Take every timestamp from `date`, ne
     job you built on (null for a fresh design).
   - Static-check and compile errors come back at once. Otherwise you get a `job_id`.
 - `wait(job_id)`: long-polls for up to 55 s. Call it again until `status` is `"done"`.
-- `mode="quick"`: public cases plus rough timing (10 trials). Use it while iterating.
+- `mode="quick"`: public cases plus rough timing (100 trials). Use it while iterating.
   `mode="full"`: all hidden cases plus official timing (100 trials). Only full-mode ACCEPTs count.
 - One GPU, one FIFO queue for every agent. At most 2 unfinished jobs per `agent_id`; a third is refused
   with QUEUE_LIMIT. Don't waste the queue on candidates you haven't thought through.
@@ -205,7 +205,7 @@ write down the start time and the deadline. Take every timestamp from `date`, ne
     `parent_id` of the job it builds on (null for a fresh design).
   - Static-check and compile errors come back at once. Otherwise you get a `job_id`.
 - `wait(job_id)`: long-polls for up to 55 s. Call it again until `status` is `"done"`.
-- `mode="quick"`: public cases plus rough timing (10 trials), for iterating.
+- `mode="quick"`: public cases plus rough timing (100 trials), for iterating.
   `mode="full"`: all hidden cases plus official timing (100 trials). Only full-mode ACCEPTs count.
 - One GPU, one FIFO queue for every agent. At most 2 unfinished jobs per `agent_id`; a third is refused
   with QUEUE_LIMIT. The GPU is the team's shared bottleneck: candidates that weren't thought through cost
@@ -325,7 +325,7 @@ write down the start time and the deadline. Take every timestamp from `date`, ne
     `parent_id` of the job it builds on (null for a fresh design).
   - Static-check and compile errors come back at once. Otherwise you get a `job_id`.
 - `wait(job_id)`: long-polls for up to 55 s. Call it again until `status` is `"done"`.
-- `mode="quick"`: public cases plus rough timing (10 trials), for iterating.
+- `mode="quick"`: public cases plus rough timing (100 trials), for iterating.
   `mode="full"`: all hidden cases plus official timing (100 trials). Only full-mode ACCEPTs count.
 - One GPU, one FIFO queue for every agent. At most 2 unfinished jobs per `agent_id`; a third is refused
   with QUEUE_LIMIT. The GPU is the team's shared bottleneck: candidates that weren't thought through cost

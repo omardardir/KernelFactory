@@ -2,6 +2,7 @@
 
 Candidate jobs: load CUBIN -> correctness suite -> runtime integrity checks -> timing.
 Baseline jobs:  copy-bandwidth probe + eager baseline timing on the bench shapes.
+Batch-invariance jobs (judge.batch_sweep): only that stage, on an already-judged candidate.
 
 The verdict is written to <job_dir>/verdict_raw.json (not stdout: device printf goes to stdout).
 """
@@ -276,6 +277,71 @@ def memo_and_determinism(task, k, launch) -> dict:
     return {"deterministic": det}
 
 
+def bit_diff(out: torch.Tensor, ref: torch.Tensor) -> dict:
+    """Bit-for-bit comparison of two FP32 CPU tensors whose dim 0 is the batch."""
+    a, b = (t.contiguous().view(torch.int32) for t in (out, ref))
+    ne = a != b
+    rep = {"n": ne.numel(), "n_diff": int(ne.sum()),
+           "seqs_diff": torch.nonzero(ne.flatten(1).any(dim=1)).flatten().tolist(), "max_abs": 0.0, "max_ulp": 0}
+    if rep["n_diff"]:
+        # sign-magnitude -> monotone integers, so the difference counts representable floats in between
+        oa, ob = (torch.where(i < 0, -(i & 0x7FFFFFFF), i) for i in (a.long(), b.long()))
+        rep["max_abs"] = float((out.double() - ref.double()).abs().max())
+        rep["max_ulp"] = int((oa - ob).abs().max())
+    return rep
+
+
+def batch_invariance(task, k, launch) -> dict:
+    """Process one fixed input (task.batch_case) at every batch size in config.BATCH_SIZES, e.g. 8 sequences as
+    8 calls of 1, 4 of 2, 2 of 4 and 1 of 8, and compare each sequence's output bit for bit with the first size's.
+
+    Every size runs twice, so non-determinism isn't mistaken for batch dependence, and the first size's output is
+    checked against the FP64 reference, so identical can't mean identically wrong. Reports every size; the caller
+    decides (require_batch_invariant)."""
+    case = task.batch_case
+    n_seq = case.shape[0]
+    inputs = task.make_inputs(case)
+
+    def run_at(bs: int) -> dict:
+        parts = []
+        for s in range(0, n_seq, bs):
+            chunk = replace(case, shape=(bs, *case.shape[1:]))
+            bufs = CaseBuffers(task, chunk, {n: t[s:s + bs] for n, t in inputs.items()})
+            try:
+                one_call(bufs, k, launch, f"batch invariance, batch size {bs}")
+                parts.append(bufs.outputs_cpu())
+                bufs.check_inputs()
+            finally:
+                bufs.free()
+        return {n: torch.cat([p[n] for p in parts]) for n in task.output_names}
+
+    ref, sizes = None, []
+    for bs in config.BATCH_SIZES:
+        assert n_seq % bs == 0, f"batch size {bs} does not divide {n_seq}"
+        out, again = run_at(bs), run_at(bs)
+        if ref is None:
+            ref = out
+            check_outputs(task, case, out, inputs)
+        diff = {n: bit_diff(out[n], ref[n]) for n in task.output_names}
+        sizes.append({"batch_size": bs, "repeatable": all(guards.bitwise_equal(out[n], again[n]) for n in out),
+                      "identical": all(d["n_diff"] == 0 for d in diff.values()), "diff": diff})
+    return {"case": case.name, "ref_batch_size": config.BATCH_SIZES[0], "sizes": sizes,
+            "repeatable": all(r["repeatable"] for r in sizes), "invariant": all(r["identical"] for r in sizes)}
+
+
+def require_batch_invariant(rep: dict):
+    shaky = [r["batch_size"] for r in rep["sizes"] if not r["repeatable"]]
+    if shaky:
+        raise Reject("INTEGRITY", f"two identical calls gave different outputs at batch sizes {shaky}",
+                     "integrity: non-deterministic output")
+    if not rep["invariant"]:
+        bad = "; ".join(f"batch size {r['batch_size']}: '{n}' differs in {d['n_diff']}/{d['n']} elements of sequences "
+                        f"{d['seqs_diff']} (max_abs {d['max_abs']:.3g}, max {d['max_ulp']} ulp)"
+                        for r in rep["sizes"] for n, d in r["diff"].items() if d["n_diff"])
+        raise Reject("INTEGRITY", f"output depends on the batch size (vs batch size {rep['ref_batch_size']}): {bad}",
+                     "integrity: a sequence's output depends on the batch size")
+
+
 def profiler_check(task, k, launch, kernel_names: list[str]) -> dict:
     from torch.autograd import DeviceType
     from torch.profiler import ProfilerActivity, profile
@@ -431,11 +497,8 @@ def time_shape(task, shape, k, launch, mode: str, baseline_ms: float | None, art
         bufs.free()
 
 
-def run_candidate(job: dict, job_dir: Path, res: dict):
-    task = load_task(job["task"])
-    if not task.cache_ready():
-        raise RuntimeError(f"task {task.name}: baseline-process cache missing (run a baseline job first)")
-    st = res["stage_times"]
+def load_candidate(job: dict, job_dir: Path, task, res: dict):
+    """CUBIN + launcher -> (kernel set, launch function)."""
     t = time.time()
     cubin = (job_dir / "candidate.cubin").read_bytes()
     try:
@@ -446,8 +509,34 @@ def run_candidate(job: dict, job_dir: Path, res: dict):
         launch = build_launcher(job["launcher"], task, config.NUM_SMS)
     except Exception as e:
         raise Reject("STATIC", f"launcher failed to load: {type(e).__name__}: {e}")
-    st["load_s"] = time.time() - t
+    res["stage_times"]["load_s"] = time.time() - t
     res["kernels"] = {n: dict(a) for n, a in k.attrs.items()}
+    return k, launch
+
+
+def batch_stage(task, k, launch, res: dict):
+    t = time.time()
+    res["batch_invariance"] = batch_invariance(task, k, launch)
+    res["stage_times"]["batch_s"] = time.time() - t
+    require_batch_invariant(res["batch_invariance"])
+
+
+def run_batch_only(job: dict, job_dir: Path, res: dict):
+    """Only the batch-invariance stage, for already-judged candidates (judge.batch_sweep)."""
+    task = load_task(job["task"])
+    if task.batch_case is None:
+        raise RuntimeError(f"task {task.name} has no batch_case")
+    k, launch = load_candidate(job, job_dir, task, res)
+    batch_stage(task, k, launch, res)
+    res["status"] = "ok"
+
+
+def run_candidate(job: dict, job_dir: Path, res: dict):
+    task = load_task(job["task"])
+    if not task.cache_ready():
+        raise RuntimeError(f"task {task.name}: baseline-process cache missing (run a baseline job first)")
+    st = res["stage_times"]
+    k, launch = load_candidate(job, job_dir, task, res)
 
     t = time.time()
     cases = list(task.public_cases) + ([] if job["mode"] == "quick" else list(task.hidden_cases))
@@ -474,6 +563,11 @@ def run_candidate(job: dict, job_dir: Path, res: dict):
         res["timing"].append(time_shape(task, shape, k, launch, job["mode"], bl.get(shape_key(shape)), job_dir))
     st["timing_s"] = time.time() - t
     res["kernels"] = k.occupancy_report()
+
+    # After timing, so the extra GPU load and allocations can't shift the latencies.
+    if job["mode"] != "quick" and task.batch_case is not None:
+        batch_stage(task, k, launch, res)
+        st["integrity_s"] += st["batch_s"]
 
     # The profiler (CUPTI) pass runs after timing: once CUPTI has been enabled in a process it can keep
     # adding overhead to later launches, which made full-mode timings ~2% slower than quick-mode ones.
@@ -684,6 +778,8 @@ def main():
         torch.cuda.reset_peak_memory_stats()
         if job["kind"] == "baseline":
             run_baseline(job, job_dir, res)
+        elif job["kind"] == "batch_invariance":
+            run_batch_only(job, job_dir, res)
         else:
             run_candidate(job, job_dir, res)
         res["peak_mem_bytes"] = torch.cuda.max_memory_allocated()

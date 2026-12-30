@@ -48,6 +48,9 @@ class Task:
     launcher_constants: dict = {}
     memo_case: Case | None = None      # used for the A/B/A' + determinism checks
     profile_case: Case | None = None   # used for the profiler (hidden-kernel) check
+    # Batch-invariance check (§5 stage 6h), None = skipped. Dim 0 of the case shape, of every input and of every
+    # output must be the batch: the runner slices this one input into chunks of config.BATCH_SIZES.
+    batch_case: Case | None = None
     baseline_label: str = "eager"      # what the speedup is measured against (shown to agents)
 
     def workspace_bytes(self, shape) -> int:
